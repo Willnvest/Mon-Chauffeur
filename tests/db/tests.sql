@@ -64,8 +64,9 @@ grant select on codes to anon, authenticated;
 set role anon;
 select t.ok('anonyme : carte chauffeur via code', (select first_name from get_driver_card((select public_code from codes where id = :KARIM))) = 'Karim');
 select t.ok('anonyme : nom de famille réduit à l''initiale', (select last_initial from get_driver_card((select public_code from codes where id = :KARIM))) = 'B');
-select t.ok('anonyme : aucune ligne profils', (select count(*) from profiles) = 0);
-select t.ok('anonyme : aucune ligne chauffeurs', (select count(*) from drivers) = 0);
+select t.throws('anonyme : aucun accès aux profils', $$select count(*) from profiles$$, 'permission');
+select t.throws('anonyme : aucun accès aux chauffeurs', $$select count(*) from drivers$$, 'permission');
+select t.throws('anonyme : aucun accès aux factures', $$select count(*) from invoices$$, 'permission');
 select t.throws('anonyme : ajout contact interdit', $$select add_driver_by_code('ABC')$$, 'permission');
 
 -- ---------- Client Léa ----------

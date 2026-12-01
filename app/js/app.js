@@ -187,7 +187,10 @@ async function boot() {
   }
   let loginPromise = null;
   const ensureLogin = () => (loginPromise ||= afterLogin().catch(async (e) => {
-    console.error(e); loginPromise = null; state.profile = null; await state.api.signOut(); throw e;
+    console.error(e); loginPromise = null; state.profile = null;
+    // On affiche la cause au lieu de revenir silencieusement à l'accueil
+    setTimeout(() => toast(`Connexion impossible : ${e.message || e}`, true), 300);
+    await state.api.signOut(); throw e;
   }));
   const session = await state.api.getSession();
   if (session) { try { await ensureLogin(); } catch {} }
