@@ -289,7 +289,6 @@ export async function more({ root, state, api }) {
       ${item('#/chauffeur/factures', 'doc', 'Factures & avoirs')}
       ${item('#/chauffeur/courses', 'route', 'Historique des courses')}</div>
     <div class="section-title">Compte</div>
-    ${state.admin ? h`<div class="section-title">Plateforme</div><div class="list">${item('#/admin', 'shield', 'Administration', state.admin.is_owner ? 'Administrateur principal' : 'Administrateur')}</div>` : ''}
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
       ${item('#/chauffeur/sauvegarde', 'download', 'Sauvegarde de mes données')}
@@ -297,6 +296,7 @@ export async function more({ root, state, api }) {
         <div class="small muted">${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
       <a class="item" href="#/confidentialite"><span class="avatar tone-4" style="width:38px;height:38px">🔒</span><div class="grow"><b>Confidentialité</b></div></a>
       <button class="item" id="out"><span class="avatar" style="width:38px;height:38px;background:var(--red-soft);color:var(--red)">⏻</span><div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
+    ${state.admin ? h`<div class="section-title">Plateforme</div><div class="list">${item('#/admin', 'shield', 'Administration', state.admin.is_owner ? 'Administrateur principal' : 'Administrateur')}</div>` : ''}
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>
   </div>${tabbar('driver', 'plus', state.badges)}`);
   root.querySelector('#out').onclick = async () => { if (await confirmSheet('Se déconnecter ?', 'Vos données restent enregistrées.', { ok: 'Se déconnecter' })) api.signOut(); };
