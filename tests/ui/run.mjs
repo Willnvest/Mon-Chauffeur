@@ -114,6 +114,13 @@ await t('bon de réservation : 7 mentions affichées et PDF', async () => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#pdf')]);
   expect(readFileSync(await dl.path()).subarray(0, 5).toString() === '%PDF-', 'PDF invalide'); await shot('28-bon'); await page.goBack(); await page.waitForSelector('#start');
 });
+await t('sécurité : bouton SOS pendant la course (secours, alerte, position facultative)', async () => {
+  await page.click('#sos'); await page.waitForSelector('a[href="tel:112"]');
+  await page.uncheck('#loc'); await page.click('#alert'); await page.waitForSelector('text=L\'équipe Mon Chauffeur est prévenue');
+  const a = await page.evaluate(() => window.__MOCK_DB__.alerts.at(-1));
+  expect(a && a.booking_id && a.lat == null && !a.location_shared, 'alerte incorrecte : ' + JSON.stringify(a));
+  await shot('29-sos'); await page.click('.modal-back', { position: { x: 5, y: 5 } }); await page.waitForSelector('#start');
+});
 await t('chauffeur : démarrer puis terminer la course', async () => {
   await page.click('#start'); await page.waitForTimeout(300);
   expect((await has('En cours')), 'course non démarrée');
@@ -282,6 +289,21 @@ await t('chauffeur : accès espace client interdit', async () => {
   await go('/client/chauffeurs'); await page.waitForTimeout(250);
   expect(page.url().includes('/chauffeur/accueil'), 'redirection absente');
 });
+await t('sécurité : 3 contacts de confiance au maximum', async () => {
+  await go('/securite'); await page.waitForSelector('#add');
+  for (const [n, ph] of [['Maman', '0612345678'], ['Julie', '0611111111'], ['Paul', '0622222222']]) {
+    await page.fill('#add [name=name]', n); await page.fill('#add [name=phone]', ph); await page.click('#add button'); await page.waitForSelector(`text=${n}`);
+  }
+  expect(!(await page.$('#add')), 'formulaire encore visible après 3 contacts'); expect(await has('(3/3)'), 'compteur absent'); await shot('30-securite');
+});
+await t('admin : alerte SOS traitée, position affichée seulement sur demande (journalisée)', async () => {
+  await go('/admin'); await page.click('a[href="#/admin/incidents"]'); await page.waitForSelector('text=SOS ·');
+  await page.click('a[href^="#/admin/incident/"]'); await page.waitForSelector('#f');
+  expect(await page.evaluate(() => window.__MOCK_DB__.locationViews) === 0, 'position consultée sans demande');
+  await page.selectOption('#f [name=status]', 'resolved'); await page.fill('#f [name=note]', 'Appel passé'); await page.click('#f button');
+  await page.waitForSelector('text=Enregistré');
+  expect(await page.evaluate(() => window.__MOCK_DB__.alerts.at(-1).status) === 'resolved', 'statut non enregistré'); await shot('31-incident');
+});
 await t('déconnexion', async () => {
   await go('/chauffeur/plus'); await page.click('#out'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(300);
   expect((await has('Je suis client')), 'pas revenu à l\'accueil');
@@ -343,6 +365,15 @@ await t('client : pages chauffeur interdites', async () => {
 await t('client : aucun accès à l\'administration', async () => {
   await go('/client/profil'); await page.waitForTimeout(200); expect(!(await has('Administration')), 'entrée admin visible');
   await go('/admin/tarifs'); await page.waitForTimeout(200); expect(!page.url().includes('/admin'), 'tarifs accessibles');
+});
+await t('client : signaler un chauffeur (confidentiel)', async () => {
+  await go('/client/chauffeurs'); await page.click('a[href^="#/client/chauffeur/"]'); await page.waitForSelector('#report');
+  await page.click('#report'); await page.waitForSelector('#desc');
+  await page.fill('#desc', 'court'); await page.click('#send'); await page.waitForSelector('text=10 caractères minimum');
+  await page.selectOption('#cat', 'conduite'); await page.fill('#desc', 'Conduite trop rapide sur la rocade'); await page.click('#send');
+  await page.waitForSelector('text=Signalement envoyé');
+  expect(await page.evaluate(() => window.__MOCK_DB__.reports.length) === 1, 'signalement non enregistré');
+  await go('/securite'); await page.waitForSelector('text=Conduite dangereuse');
 });
 await t('client : suppression du compte (copie téléchargée, confirmation SUPPRIMER)', async () => {
   await go('/client/sauvegarde'); await page.click('#del'); await page.waitForSelector('#confirm');

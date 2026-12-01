@@ -223,7 +223,8 @@ export function createBackend() {
         bookings: `client_id.eq.${u},driver_id.eq.${u}`, messages: `client_id.eq.${u},driver_id.eq.${u}`,
         expenses: `driver_id.eq.${u}`, revenues: `driver_id.eq.${u}`,
         invoices: `driver_id.eq.${u},client_profile_id.eq.${u}`, driver_documents: `driver_id.eq.${u}`,
-        entitlements: `user_id.eq.${u}`,
+        entitlements: `user_id.eq.${u}`, trusted_contacts: `user_id.eq.${u}`, reports: `reporter_id.eq.${u}`,
+        safety_alerts: `user_id.eq.${u}`,
       };
       const out = { exported_at: new Date().toISOString(), user_id: u, tables: {} };
       for (const [t, f] of Object.entries(filters)) {
@@ -237,6 +238,22 @@ export function createBackend() {
       }
       return out;
     },
+
+    // ---------- Sécurité ----------
+    async triggerSos(bookingId, lat, lng, accuracy) { return check(await sb.rpc('trigger_sos', { p_booking: bookingId, p_lat: lat, p_lng: lng, p_accuracy: accuracy })); },
+    async listTrustedContacts() { return check(await sb.from('trusted_contacts').select('*').eq('user_id', me()).order('created_at')); },
+    async addTrustedContact(name, phone) { return check(await sb.from('trusted_contacts').insert({ user_id: me(), name, phone }).select().single()); },
+    async deleteTrustedContact(id) { return check(await sb.from('trusted_contacts').delete().eq('id', id)); },
+    async listMyReports() { return check(await sb.from('reports').select('id, category, status, created_at').eq('reporter_id', me()).order('created_at', { ascending: false })); },
+    async createReport(reported, category, description, bookingId) { return check(await sb.rpc('create_report', { p_reported: reported, p_category: category, p_description: description, p_booking: bookingId })); },
+    async setBlocked(clientId, driverId, as, value) {
+      return check(await sb.from('contacts').update({ [as === 'driver' ? 'blocked_by_driver' : 'blocked_by_client']: value }).eq('client_id', clientId).eq('driver_id', driverId));
+    },
+    async adminListIncidents(status = 'open') { return check(await sb.rpc('admin_list_incidents', { p_status: status })); },
+    async adminGetAlert(id, withLocation = false) { return check(await sb.rpc('admin_get_alert', { p_id: id, p_location: withLocation })); },
+    async adminGetReport(id) { return check(await sb.rpc('admin_get_report', { p_id: id })); },
+    async adminHandleIncident(kind, id, status, note) { return check(await sb.rpc('admin_handle_incident', { p_kind: kind, p_id: id, p_status: status, p_note: note || null })); },
+    async adminLocationLog(id) { return check(await sb.rpc('admin_location_log', { p_id: id })); },
 
     // ---------- Suppression du compte (RGPD) ----------
     async accountDeletionPreview() { return check(await sb.rpc('account_deletion_preview')); },

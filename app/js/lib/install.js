@@ -21,7 +21,7 @@ function showBanner() {
   b.id = 'install-banner'; b.className = 'install-banner';
   b.innerHTML = `<img src="icons/icon-192.png" alt="" width="40" height="40">
     <div class="grow"><b>Installer Mon Chauffeur</b><div class="small">Icône sur l'écran d'accueil, ouverture comme une vraie application</div></div>
-    <button class="btn" data-install>Installer</button><button class="x" data-later aria-label="Plus tard">×</button>`;
+    <button class="btn lime" data-install>Installer</button><button class="x" data-later aria-label="Plus tard">×</button>`;
   b.querySelector('[data-install]').onclick = installApp;
   b.querySelector('[data-later]').onclick = () => { try { localStorage.setItem(SNOOZE, String(Date.now() + 3 * 864e5)); } catch {} b.remove(); };
   document.body.appendChild(b);

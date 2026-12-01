@@ -1,7 +1,7 @@
 // Espace administrateur : visible uniquement des comptes inscrits dans la table « admins ».
 // Chaque écran vérifie la permission nécessaire ; la base de données la vérifie aussi (RLS + fonctions).
 import { h, raw, mount, busy, toast, icon, topbar, sheet, formData, confirmSheet, empty, fullName, avatar } from '../ui.js';
-import { dateShort, eur } from '../lib/format.js';
+import { dateShort, dateTime, eur } from '../lib/format.js';
 
 export const PERMS = {
   accounts: 'Comptes (chauffeurs, clients, suspension)',
@@ -45,6 +45,7 @@ export async function home(ctx) {
     <div class="section-title">Gestion</div>
     <div class="list">
       ${tile('accounts', '#/admin/comptes', '👥', 'Comptes', 'Chauffeurs et clients, suspension')}
+      ${tile('incidents', '#/admin/incidents', '🚨', 'Sécurité et incidents', 'Alertes SOS, signalements')}
       ${tile('documents', '#/admin/documents', '📄', 'Documents', stats ? `${stats.documents_a_verifier} à vérifier` : 'Validation des pièces')}
       ${tile('services', '#/admin/services', '🧩', 'Services', 'Activer ou désactiver')}
       ${tile('pricing', '#/admin/tarifs', '💶', 'Tarifs et promotions', 'Prix, facturation, gratuités, essais')}
@@ -52,7 +53,6 @@ export async function home(ctx) {
       ${tile('settings', '#/admin/parametres', '⚙️', 'Paramètres', 'Réglages de la plateforme')}
       ${tile('audit', '#/admin/journal', '🧾', 'Journal des actions', 'Historique inaltérable')}
     </div>
-    ${can(state, 'incidents') ? h`<p class="hint">Les signalements et incidents arrivent avec le module de sécurité (phase 4).</p>` : ''}
   </div>`);
 }
 
@@ -428,4 +428,76 @@ export async function settings(ctx) {
       await api.saveSetting('support_email', v.support_email || '');
       toast('Paramètres enregistrés');
     }); };
+}
+
+// ---------------------------------------------------------------- Incidents (SOS et signalements)
+const INC_STATUS = { open: ['Ouvert', 'pending'], acknowledged: ['Pris en charge', 'accepted'], resolved: ['Résolu', 'completed'],
+  investigating: ['En examen', 'accepted'], closed: ['Clos', 'completed'] };
+const REPORT_LABEL = { comportement: 'Comportement', conduite: 'Conduite dangereuse', harcelement: 'Harcèlement', securite: 'Sentiment d\'insécurité',
+  fraude: 'Fraude / paiement', vehicule: 'Véhicule', autre: 'Autre' };
+export async function incidents(ctx) {
+  const { api, root, state } = ctx;
+  if (!can(state, 'incidents')) return denied(root);
+  let all = false;
+  const draw = async () => {
+    const d = await api.adminListIncidents(all ? 'all' : 'open');
+    if (!ctx.isCurrent()) return;
+    const items = [...d.alerts, ...d.reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    mount(root, h`<div class="screen no-tabs">${topbar('Sécurité et incidents')}
+      <div class="seg" style="margin-bottom:12px"><button data-f="0" class="${all ? '' : 'on'}">À traiter</button><button data-f="1" class="${all ? 'on' : ''}">Tout</button></div>
+      ${items.length ? h`<div class="list">${items.map((i) => h`<a class="item chev" href="#/admin/incident/${i.kind === 'sos' ? '' : 'r-'}${i.id}">
+        <span class="avatar" style="width:38px;height:38px;${i.kind === 'sos' ? 'background:var(--red-soft);color:var(--red)' : ''}">${i.kind === 'sos' ? '🚨' : '⚠️'}</span>
+        <div class="grow"><b>${i.kind === 'sos' ? `SOS · ${i.user?.name || 'Compte supprimé'}` : `${REPORT_LABEL[i.category]} · ${i.reported?.name || 'Compte supprimé'}`}</b>
+          <div class="small muted">${dateShort(i.created_at)} ${new Date(i.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${i.kind === 'report' ? ` · par ${i.reporter?.name || '—'}` : ''}</div></div>
+        <span class="pill ${INC_STATUS[i.status][1]}">${INC_STATUS[i.status][0]}</span></a>`)}</div>`
+        : h`<div class="card flat">${empty('✅', 'Rien à traiter', 'Les alertes SOS et signalements apparaîtront ici, avec une notification.')}</div>`}
+    </div>`);
+    root.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { all = b.dataset.f === '1'; draw(); }));
+  };
+  await draw();
+}
+
+export async function incident(ctx) {
+  const { api, root, state, params } = ctx;
+  if (!can(state, 'incidents')) return denied(root);
+  const isReport = params.id.startsWith('r-');
+  const id = isReport ? params.id.slice(2) : params.id;
+  const kind = isReport ? 'report' : 'sos';
+  const person = (p, label) => (p ? h`<div class="item"><div class="grow"><div class="tiny muted">${label}</div><b>${p.name}</b>
+    <div class="small muted">${p.role === 'driver' ? 'Chauffeur' : 'Client'}${p.suspended ? ' · suspendu' : ''}</div></div>
+    ${p.phone ? h`<a class="icon-btn" href="tel:${p.phone}" aria-label="Appeler">${icon('phone', 18)}</a>` : ''}
+    ${can(state, 'accounts') ? h`<a class="icon-btn" href="#/admin/compte/${p.id}" aria-label="Fiche du compte">${icon('user', 18)}</a>` : ''}</div>` : h`<div class="item muted">${label} : compte supprimé</div>`);
+  let loc = null, log = [];
+  const draw = async () => {
+    const d = isReport ? await api.adminGetReport(id) : await api.adminGetAlert(id, false);
+    if (!ctx.isCurrent()) return;
+    const statuses = isReport ? ['open', 'investigating', 'closed'] : ['open', 'acknowledged', 'resolved'];
+    mount(root, h`<div class="screen no-tabs">${topbar(isReport ? 'Signalement' : 'Alerte SOS')}
+      <div class="card ${isReport ? '' : 'dark'}"><div class="row between"><b>${isReport ? REPORT_LABEL[d.category] : '🚨 SOS'}</b>
+        <span class="pill ${INC_STATUS[d.status][1]}">${INC_STATUS[d.status][0]}</span></div>
+        <div class="small" style="opacity:.75">${dateShort(d.created_at)} à ${new Date(d.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
+        ${isReport ? h`<p style="white-space:pre-wrap">${d.description}</p>${d.previous ? h`<div class="banner danger small">${d.previous} autre(s) signalement(s) visant cette personne</div>` : ''}` : ''}</div>
+      <div class="list">${isReport ? h`${person(d.reported, 'Personne signalée')}${person(d.reporter, 'Auteur du signalement')}` : h`${person(d.user, 'A déclenché l\'alerte')}${person(d.other, 'Autre personne de la course')}`}</div>
+      ${d.booking ? h`<div class="card small"><b>Course</b><div>${dateTime(d.booking.pickup_at)} · ${d.booking.pickup_address}${d.booking.dropoff_address ? ` → ${d.booking.dropoff_address}` : ''}</div></div>` : ''}
+      ${!isReport ? h`<div class="card"><b>Position</b>
+        ${!d.location_shared ? h`<p class="small muted">La personne n'a pas joint sa position.</p>`
+          : loc ? (loc.lat != null ? h`<p class="small"><a class="link" href="https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lng}#map=17/${loc.lat}/${loc.lng}" target="_blank" rel="noopener">Ouvrir la carte</a> · précision ${loc.accuracy_m ?? '?'} m</p>` : h`<p class="small muted">Position effacée (plus de 30 jours).</p>`)
+          : h`<p class="small muted">Chaque consultation est enregistrée (date, personne). N'affichez la position que pour traiter l'alerte.</p><button class="btn ghost small" id="loc">Afficher la position</button>`}
+        ${log.length ? h`<div class="tiny muted" style="margin-top:8px">Consultations : ${log.map((l) => `${l.viewer} le ${dateTime(l.at)}`).join(' · ')}</div>` : ''}</div>
+      ${d.trusted?.length ? h`<div class="section-title">Contacts de confiance</div><div class="list">${d.trusted.map((t) => h`<a class="item" href="tel:${t.phone}">${icon('phone', 18)}<div class="grow"><b>${t.name}</b><div class="small muted">${t.phone}</div></div></a>`)}</div>` : ''}` : ''}
+      <div class="section-title">Traitement</div>
+      <form class="card" id="f"><label class="field"><span>Statut</span><select class="input" name="status">${statuses.map((s) => h`<option value="${s}" ${s === d.status ? 'selected' : ''}>${INC_STATUS[s][0]}</option>`)}</select></label>
+        <label class="field"><span>Note interne</span><textarea class="input" name="note" rows="3" maxlength="2000">${d.admin_note || ''}</textarea></label>
+        <button class="btn" type="submit">Enregistrer</button></form>
+      <p class="hint">Pour suspendre un compte, ouvrez sa fiche (icône personne). Toutes les actions sont inscrites au journal.</p>
+    </div>`);
+    root.querySelector('#loc')?.addEventListener('click', (e) => busy(e.target, async () => {
+      loc = await api.adminGetAlert(id, true); log = await api.adminLocationLog(id); draw();
+    }));
+    const f = root.querySelector('#f');
+    f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+      await api.adminHandleIncident(kind, id, f.status.value, f.note.value.trim()); toast('Enregistré'); draw();
+    }); };
+  };
+  await draw();
 }

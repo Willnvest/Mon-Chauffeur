@@ -9,7 +9,7 @@
   const H = 3600e3;
   const D1 = 'd0000000-0000-4000-8000-000000000001', C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
   const db = {
-    push: { config: null, subs: [] },
+    push: { config: null, subs: [] }, trusted: [], alerts: [], reports: [], locationViews: 0,
     users: [{ id: D1, email: 'karim@test.fr', password: 'motdepasse' }, { id: C1, email: 'lea@test.fr', password: 'motdepasse' }],
     profiles: [
       { id: D1, role: 'driver', first_name: 'Karim', last_name: 'Benali', phone: '0600000001', email: 'karim@test.fr', avatar_url: null, created_at: iso(now - 400 * 864e5) },
@@ -206,6 +206,22 @@
     async documentUrl() { return 'data:text/plain,document'; },
     // ---- administration
     async bookingConflicts() { return []; },
+    async triggerSos(booking, lat, lng, acc) { const a = { id: uuid(), user_id: uid, booking_id: booking, lat, lng, accuracy_m: acc, location_shared: lat != null, status: 'open', created_at: iso(Date.now()) }; db.alerts.push(a); return a.id; },
+    async listTrustedContacts() { return clone(db.trusted.filter((t) => t.user_id === uid)); },
+    async addTrustedContact(name, phone) { if (db.trusted.filter((t) => t.user_id === uid).length >= 3) throw new Error('Au maximum 3 contacts de confiance'); const t = { id: uuid(), user_id: uid, name, phone }; db.trusted.push(t); return clone(t); },
+    async deleteTrustedContact(id) { db.trusted = db.trusted.filter((t) => t.id !== id); },
+    async listMyReports() { return clone(db.reports.filter((r) => r.reporter_id === uid)); },
+    async createReport(reported, category, description, booking) { const r = { id: uuid(), reporter_id: uid, reported_user_id: reported, booking_id: booking, category, description, status: 'open', created_at: iso(Date.now()) }; db.reports.push(r); return r.id; },
+    async setBlocked(c, d, as, v) { const ct = db.contacts.find((x) => x.client_id === c && x.driver_id === d); ct[as === 'driver' ? 'blocked_by_driver' : 'blocked_by_client'] = v; },
+    async adminListIncidents() {
+      const who = (id) => { const p = db.profiles.find((x) => x.id === id); return p ? { id, name: `${p.first_name} ${p.last_name}`, role: p.role } : null; };
+      return { alerts: db.alerts.filter((a) => a.status !== 'resolved').map((a) => ({ ...a, kind: 'sos', user: who(a.user_id) })),
+        reports: db.reports.filter((r) => r.status !== 'closed').map((r) => ({ ...r, kind: 'report', reporter: who(r.reporter_id), reported: who(r.reported_user_id) })) };
+    },
+    async adminGetAlert(id, withLoc) { const a = clone(db.alerts.find((x) => x.id === id)); if (withLoc) db.locationViews++; else { a.lat = null; a.lng = null; } const p = db.profiles.find((x) => x.id === a.user_id); return { ...a, user: { id: p.id, name: p.first_name + ' ' + p.last_name, role: p.role, phone: p.phone }, trusted: db.trusted.filter((t) => t.user_id === a.user_id) }; },
+    async adminGetReport(id) { const r = db.reports.find((x) => x.id === id); return { ...clone(r), previous: 0 }; },
+    async adminHandleIncident(kind, id, status) { const x = (kind === 'sos' ? db.alerts : db.reports).find((y) => y.id === id); x.status = status; },
+    async adminLocationLog() { return Array.from({ length: db.locationViews }, () => ({ at: iso(Date.now()), viewer: 'Karim Benali', purpose: 'traitement alerte SOS' })); },
     async accountDeletionPreview() {
       return { upcoming: db.bookings.filter((b) => (b.client_id === uid || b.driver_id === uid) && ['pending', 'accepted'].includes(b.status)).length,
         in_progress: db.bookings.filter((b) => (b.client_id === uid || b.driver_id === uid) && b.status === 'in_progress').length,

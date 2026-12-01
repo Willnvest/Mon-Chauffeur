@@ -3,6 +3,7 @@ import { h, raw, mount, busy, toast, formData, avatar, icon, tabbar, topbar, emp
   confirmSheet, sheet, resizeImage } from '../ui.js';
 import { eur, dateTime, time, relativeDay, addDays, startOfDay, isoDate, STATUS_LABEL, BOOKING_LABEL, dateLong } from '../lib/format.js';
 import { bookingRow, askNotifications } from './driver.js';
+import { sosSheet, reportSheet, toggleBlock } from './safety.js';
 import { APP_VERSION } from '../config.js';
 
 // ---------------------------------------------------------------- Mes chauffeurs (écran 1)
@@ -115,7 +116,10 @@ export async function driverProfile(ctx) {
       ${avail.filter((a) => a.kind === 'available').length ? h`<div class="list">${avail.filter((a) => a.kind === 'available').map((a) => h`<div class="item slot">
         <div class="grow"><b style="text-transform:capitalize">${relativeDay(a.starts_at)}</b><div class="small muted">${time(a.starts_at)} – ${time(a.ends_at)}${a.note ? ' · ' + a.note : ''}</div></div></div>`)}</div>`
         : h`<div class="card flat small muted">Aucun créneau publié. Vous pouvez quand même envoyer une demande : le chauffeur l'acceptera s'il est libre.</div>`}
-      <div class="center" style="margin-top:18px"><button class="link small" id="rm" style="color:var(--red)">Retirer ce chauffeur de mes contacts</button></div>
+      ${ct?.blocked_by_driver ? h`<div class="banner danger small" style="margin-top:12px">Ce chauffeur n'accepte plus vos demandes.</div>` : ''}
+      <div class="center" style="margin-top:18px;display:grid;gap:12px"><button class="link small" id="rm" style="color:var(--red)">Retirer ce chauffeur de mes contacts</button>
+        <button class="link small" id="report">Signaler ce chauffeur</button>
+        <button class="link small" id="block" style="color:var(--red)">${ct?.blocked_by_client ? 'Débloquer ce chauffeur' : 'Bloquer ce chauffeur'}</button></div>
     </div><div style="height:90px"></div>
     <div class="sticky-actions"><div class="btn-row"><a class="btn ghost shrink" href="#/chat/${state.profile.id}/${d.id}">${icon('chat', 18)} Message</a>
       <a class="btn" href="#/client/reserver/${d.id}">Réserver ${p.first_name}</a></div></div></div>`);
@@ -123,6 +127,8 @@ export async function driverProfile(ctx) {
     const v = !ct.client_favorite; await api.updateContact(state.profile.id, d.id, { client_favorite: v }); ct.client_favorite = v;
     root.querySelector('#fav').style.color = v ? '#c8f04a' : '#fff'; toast(v ? 'Ajouté aux favoris' : 'Retiré des favoris');
   });
+  root.querySelector('#report').onclick = () => reportSheet(api, d.id, shortName(p));
+  root.querySelector('#block').onclick = () => toggleBlock(api, state.profile.id, d.id, 'client', !!ct?.blocked_by_client, p.first_name, () => location.reload());
   root.querySelector('#rm').onclick = async () => {
     if (!(await confirmSheet('Retirer ce chauffeur ?', `${p.first_name} n'apparaîtra plus dans vos chauffeurs. Votre historique est conservé. Vous pourrez le rajouter en scannant son QR code.`, { ok: 'Retirer', danger: true }))) return;
     busy(null, async () => { await api.updateContact(state.profile.id, d.id, { hidden_by_client: true, client_favorite: false }); toast('Chauffeur retiré'); go('/client/chauffeurs'); });
@@ -224,12 +230,17 @@ export async function trip(ctx) {
         <dl class="kv" style="margin-top:14px"><dt>Date</dt><dd>${dateTime(b.pickup_at)}</dd><dt>Passagers</dt><dd>${b.passengers}</dd>
           <dt>Bagages</dt><dd>${b.luggage}</dd><dt>Prix</dt><dd>${b.price != null ? eur(b.price) : 'À confirmer'}</dd></dl>
         ${b.notes ? h`<p class="small muted" style="margin-bottom:0">Note : ${b.notes}</p>` : ''}</div>
+      ${['accepted', 'in_progress'].includes(b.status) ? h`<button class="btn sos" id="sos">🚨 SOS</button>` : ''}
+      ${b.driver_id ? h`<div class="center" style="margin-top:6px"><button class="link small" id="report">Signaler un problème avec ce chauffeur</button></div>` : ''}
       ${invoices.map((i) => h`<a class="card row" href="#/client/facture/${i.id}" style="text-decoration:none">${icon('doc')}<div class="grow"><b>${i.kind === 'credit_note' ? 'Avoir' : 'Facture'} ${i.number}</b><div class="small muted">${eur(i.total_ttc)}</div></div></a>`)}
       <div style="height:90px"></div>
       <div class="sticky-actions"><div class="btn-row">
         ${['pending', 'accepted'].includes(b.status) ? h`<button class="btn ghost shrink" id="cancel">Annuler</button>` : ''}
         ${b.driver_id ? h`<a class="btn" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Écrire à ${p.first_name}</a>` : ''}
         ${b.driver_id && ['completed', 'refused', 'cancelled'].includes(b.status) ? h`<a class="btn lime" href="#/client/reserver/${b.driver_id}">Réserver à nouveau</a>` : ''}</div></div></div>`);
+    root.querySelector('#sos')?.addEventListener('click', () => sosSheet(api, b,
+      `Course avec ${p.first_name}${b.driver?.vehicle_plate ? ` (${[b.driver.vehicle_brand, b.driver.vehicle_model, b.driver.vehicle_plate].filter(Boolean).join(' ')})` : ''}, départ ${b.pickup_address}`));
+    root.querySelector('#report')?.addEventListener('click', () => reportSheet(api, b.driver_id, shortName(p), b.id));
     root.querySelector('#cancel')?.addEventListener('click', async () => {
       if (await confirmSheet('Annuler cette course ?', `${p.first_name} sera prévenu immédiatement.`, { ok: 'Annuler la course', danger: true })) {
         busy(null, async () => { await api.updateBooking(b.id, { status: 'cancelled' }); toast('Course annulée'); draw(); });
@@ -260,6 +271,7 @@ export async function profile(ctx) {
       <div class="small muted">${i.issue_date} · ${eur(i.total_ttc)}</div></div></a>`)}</div>` : h`<div class="card flat small muted">Vos factures apparaîtront ici lorsque vos chauffeurs les émettront.</div>`}
     <div class="section-title">Réglages</div>
     <div class="list"><button class="item" id="notif">🔔 <div class="grow"><b>Activer les notifications</b></div></button>
+      <a class="item chev" href="#/securite">🛡️ <div class="grow"><b>Sécurité</b><div class="small muted">SOS, contacts de confiance, signalements</div></div></a>
       <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Mes données</b><div class="small muted">Copie, suppression du compte</div></div></a>
       ${state.admin ? h`<a class="item chev" href="#/admin">🛡️ <div class="grow"><b>Administration</b></div></a>` : ''}
       <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité</b></div></a>

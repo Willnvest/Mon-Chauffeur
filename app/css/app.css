@@ -209,3 +209,4 @@ details.item > summary::-webkit-details-marker { display: none; }
 .steps { padding-left: 20px; line-height: 1.6; margin: 10px 0 14px; }
 .bubble.failed { border: 0; font: inherit; text-align: left; background: #fde8e8; color: var(--red); cursor: pointer; }
 .offline-banner { position: fixed; left: 0; right: 0; top: 0; z-index: 95; background: #5b6478; color: #fff; text-align: center; font-size: 13px; font-weight: 600; padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px; }
+.btn.sos { background: var(--red); color: #fff; width: 100%; margin-top: 4px; }

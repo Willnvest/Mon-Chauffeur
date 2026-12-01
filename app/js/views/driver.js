@@ -6,6 +6,7 @@ import { summarize } from '../lib/finance.js';
 import { qrSvg } from '../lib/qr.js';
 import { PUBLIC_URL, APP_VERSION } from '../config.js';
 import { ensurePush } from '../lib/push.js';
+import { sosSheet, reportSheet, toggleBlock } from './safety.js';
 
 export const driverLink = (code) => `${PUBLIC_URL}#/d/${code}`;
 
@@ -122,6 +123,8 @@ export async function request(ctx) {
         ${b.driver_message ? h`<p class="small muted" style="margin-bottom:0">Votre réponse : ${b.driver_message}</p>` : ''}
       </div>
       ${['accepted', 'in_progress', 'completed'].includes(st) ? h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/bon/${b.id}">${icon('doc', 18)} Bon de réservation</a>` : ''}
+      ${['accepted', 'in_progress'].includes(st) ? h`<button class="btn sos" id="sos" style="margin-top:12px">🚨 SOS</button>` : ''}
+      ${b.client_id ? h`<div class="center" style="margin-top:6px"><button class="link small" id="report">Signaler un problème avec ce client</button></div>` : ''}
       ${!b.client_id ? '' : (b.client_phone || c.phone) ? h`<div class="btn-row" style="margin-top:12px">
         <a class="btn ghost small" href="tel:${b.client_phone || c.phone}">${icon('phone', 18)} Appeler</a>
         <a class="btn ghost small" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Message</a></div>`
@@ -129,6 +132,8 @@ export async function request(ctx) {
       <div style="height:150px"></div>
       <div class="sticky-actions" id="actions"></div></div>`);
 
+    root.querySelector('#sos')?.addEventListener('click', () => sosSheet(api, b, `Course avec le client ${fullName(c)}, départ ${b.pickup_address}`));
+    root.querySelector('#report')?.addEventListener('click', () => reportSheet(api, b.client_id, fullName(c), b.id));
     const actions = root.querySelector('#actions');
     const upd = (patch, msg) => busy(null, async () => { await api.updateBooking(b.id, patch); toast(msg); draw(); });
     if (st === 'pending') {
@@ -257,10 +262,15 @@ export async function clientProfile(ctx) {
         <button class="btn ghost small" id="save" style="margin-top:8px">Enregistrer la note</button></div>
       <div class="section-title">Historique</div>
       ${mine.length ? h`<div class="list">${mine.slice(0, 30).map((b) => bookingRow(b))}</div>` : h`<div class="card flat">${empty('🚗', 'Aucune course pour le moment')}</div>`}
+      ${ct.blocked_by_client ? h`<div class="banner danger small" style="margin-top:12px">Ce client vous a bloqué.</div>` : ''}
+      <div class="center" style="margin-top:18px;display:grid;gap:12px"><button class="link small" id="report">Signaler ce client</button>
+        <button class="link small" id="block" style="color:var(--red)">${ct.blocked_by_driver ? 'Débloquer ce client' : 'Bloquer ce client'}</button></div>
     </div><div style="height:90px"></div>
     <div class="sticky-actions"><div class="btn-row">
       ${c.phone ? h`<a class="btn ghost" href="tel:${c.phone}">${icon('phone', 18)} Appeler</a>` : ''}
       <a class="btn" href="#/chat/${c.id}/${state.profile.id}">${icon('chat', 18)} Message</a></div></div></div>`);
+  root.querySelector('#report').onclick = () => reportSheet(api, c.id, fullName(c));
+  root.querySelector('#block').onclick = () => toggleBlock(api, c.id, state.profile.id, 'driver', ct.blocked_by_driver, c.first_name, () => location.reload());
   root.querySelector('#save').onclick = (e) => busy(e.target, async () => {
     await api.updateContact(c.id, state.profile.id, { driver_note: root.querySelector('#note').value || null }); toast('Note enregistrée');
   });
@@ -296,6 +306,7 @@ export async function more({ root, state, api }) {
     <div class="section-title">Compte</div>
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
+      ${item('#/securite', 'shield', 'Sécurité', 'SOS, contacts de confiance, signalements')}
       ${item('#/chauffeur/sauvegarde', 'download', 'Mes données', 'Copie de sauvegarde, suppression du compte')}
       <button class="item" id="notif"><span class="avatar tone-2" style="width:38px;height:38px">🔔</span><div class="grow"><b>Notifications</b>
         <div class="small muted">${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>

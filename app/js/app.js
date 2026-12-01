@@ -11,6 +11,7 @@ import * as planning from './views/planning.js';
 import * as admin from './views/admin.js';
 import * as documents from './views/documents.js';
 import * as slip from './views/slip.js';
+import * as safety from './views/safety.js';
 import { ownerInitPush, ensurePush } from './lib/push.js';
 import { initInstall } from './lib/install.js';
 
@@ -39,12 +40,13 @@ const ROUTES = [
   ['/client/facture/:id', billing.view, 'client'], ['/client/sauvegarde', shared.backup, 'client'],
   ['/chauffeur/documents', documents.driverDocuments, 'driver'], ['/chauffeur/bon/:id', slip.driverSlip, 'driver'],
   // commun
-  ['/chat/:client/:driver', shared.chat, 'any'], ['/compte-suspendu', documents.suspended, 'any'],
+  ['/chat/:client/:driver', shared.chat, 'any'], ['/securite', safety.safetyHome, 'any'], ['/compte-suspendu', documents.suspended, 'any'],
   // administration (uniquement pour les comptes inscrits comme administrateurs ; chaque écran vérifie sa permission)
   ['/admin', admin.home, 'admin'], ['/admin/comptes', admin.accounts, 'admin'], ['/admin/compte/:id', admin.account, 'admin'],
   ['/admin/documents', admin.documents, 'admin'], ['/admin/services', admin.services, 'admin'],
   ['/admin/tarifs', admin.pricing, 'admin'], ['/admin/admins', admin.admins, 'admin'],
   ['/admin/journal', admin.journal, 'admin'], ['/admin/parametres', admin.settings, 'admin'],
+  ['/admin/incidents', admin.incidents, 'admin'], ['/admin/incident/:id', admin.incident, 'admin'],
 ];
 
 function match(path) {
