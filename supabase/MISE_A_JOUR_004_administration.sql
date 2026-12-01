@@ -542,4 +542,4 @@ insert into public.schema_version (version, description)
 values ('20261202000004', 'Administration : admins, permissions, suspension, journal, documents, services, tarifs');
 
 -- Désignation de l'administrateur principal (compte existant)
-select public.bootstrap_owner('mainet.william@live.fr');
+select public.bootstrap_owner('willnvest.mars@gmail.com');
