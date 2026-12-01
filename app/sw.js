@@ -1,0 +1,54 @@
+// Service worker : l'interface fonctionne hors connexion et se met à jour toute seule.
+// Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
+// version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
+// Les données (Supabase) ne sont jamais mises en cache ici.
+const VERSION = 'v1.0.0';
+const CACHE = 'mon-chauffeur-' + VERSION;
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  'js/app.js', 'js/backend.js', 'js/config.js', 'js/ui.js',
+  'js/lib/format.js', 'js/lib/finance.js', 'js/lib/invoice.js', 'js/lib/qr.js', 'js/lib/pdf.js', 'js/lib/xlsx.js',
+  'js/views/auth.js', 'js/views/client.js', 'js/views/driver.js', 'js/views/shared.js',
+  'js/views/billing.js', 'js/views/finance.js', 'js/views/planning.js',
+  'icons/icon-192.png', 'icons/icon-512.png',
+];
+const CDN = 'https://cdn.jsdelivr.net/';
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('mon-chauffeur-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // Bibliothèque Supabase (CDN, version figée par l'URL) : cache d'abord
+  if (req.url.startsWith(CDN)) {
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    })));
+    return;
+  }
+  if (url.origin !== location.origin) return; // API Supabase : toujours en direct
+  e.respondWith(fetch(req).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+    return res;
+  }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))));
+});
+
+// Clic sur une notification : ouvre l'application au bon écran
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const hash = e.notification.data?.hash || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { c.postMessage({ hash }); return c.focus(); }
+    return self.clients.openWindow('./#' + hash);
+  }));
+});

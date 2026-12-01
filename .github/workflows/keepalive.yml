@@ -1,0 +1,15 @@
+# Empêche la mise en pause automatique du projet Supabase gratuit (après 7 jours sans activité).
+# Gratuit : GitHub Actions est gratuit pour les dépôts publics.
+name: Maintien en activité de la base
+on:
+  schedule:
+    - cron: '17 6 */3 * *'   # tous les 3 jours
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requête légère à la base
+        run: |
+          curl -fsS "https://afzhwaezrxfiyqbevzqz.supabase.co/rest/v1/schema_version?select=version&limit=1" \
+            -H "apikey: sb_publishable_pHc8Mo0XIoOtBQwhHhnsyg_Da1EKnYM" -o /dev/null -w "HTTP %{http_code}\n"

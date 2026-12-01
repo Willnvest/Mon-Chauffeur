@@ -1,0 +1,5 @@
+node_modules/
+*.dump
+*.dump.enc
+sauvegarde-*.json
+.DS_Store

@@ -1,0 +1,188 @@
+// Faux serveur EN MÉMOIRE pour les tests d'interface (navigateur) uniquement.
+// Il reproduit l'interface de app/js/backend.js. Les règles de sécurité réelles sont
+// testées séparément sur PostgreSQL (tests/db). Rien ici n'est utilisé en production.
+(function () {
+  const iso = (d) => new Date(d).toISOString();
+  const day = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const uuid = () => crypto.randomUUID();
+  const now = Date.now();
+  const H = 3600e3;
+  const D1 = 'd0000000-0000-4000-8000-000000000001', C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
+  const db = {
+    users: [{ id: D1, email: 'karim@test.fr', password: 'motdepasse' }, { id: C1, email: 'lea@test.fr', password: 'motdepasse' }],
+    profiles: [
+      { id: D1, role: 'driver', first_name: 'Karim', last_name: 'Benali', phone: '0600000001', email: 'karim@test.fr', avatar_url: null, created_at: iso(now - 400 * 864e5) },
+      { id: C1, role: 'client', first_name: 'Léa', last_name: 'Martin', phone: '0600000002', email: 'lea@test.fr', avatar_url: null, created_at: iso(now - 30 * 864e5) },
+      { id: C2, role: 'client', first_name: 'Tom', last_name: 'Petit', phone: null, email: 'tom@test.fr', avatar_url: null, created_at: iso(now - 9 * 864e5) },
+    ],
+    drivers: [{ id: D1, public_code: 'KARIM01', status: 'online', status_updated_at: iso(now - 2 * H), bio: 'Ponctuel et discret.', languages: ['Français', 'Anglais'],
+      amenities: ['Climatisation', 'Eau offerte'], vehicle_type: 'Berline électrique', vehicle_brand: 'Tesla', vehicle_model: 'Model 3', vehicle_color: 'Blanche',
+      vehicle_seats: 4, vehicle_plate: 'AB-123-CD', show_plate: false, vehicle_photo_url: null, card_tagline: 'Réservez-moi en direct', card_color: '#0f1729', created_at: iso(now - 400 * 864e5) }],
+    driver_private: [{ id: D1, legal_name: 'KB Transport', legal_form: 'SASU', siren: '123456789', siret: '12345678901234', vat_number: 'FR00123456789',
+      address_line: '1 avenue de France', postal_code: '75013', city: 'Paris', vtc_card_number: 'VTC-75-0001', evtc_number: 'EVTC075000001',
+      vat_regime: 'tva', vat_rate: 10, payment_terms: 'Paiement à réception', invoice_footer: null }],
+    contacts: [{ client_id: C1, driver_id: D1, client_favorite: true, driver_favorite: false, driver_note: null, hidden_by_client: false, created_at: iso(now - 30 * 864e5) },
+      { client_id: C2, driver_id: D1, client_favorite: false, driver_favorite: false, driver_note: null, hidden_by_client: false, created_at: iso(now - 9 * 864e5) }],
+    availability: [{ id: uuid(), driver_id: D1, starts_at: iso(new Date().setHours(8, 0, 0, 0)), ends_at: iso(new Date().setHours(18, 0, 0, 0)), kind: 'available', note: null }],
+    bookings: [
+      { id: uuid(), client_id: C1, driver_id: D1, pickup_address: '12 rue de Rivoli, Paris 4e', dropoff_address: 'Gare de Lyon, Paris 12e', pickup_at: iso(now + 3 * H), passengers: 2, luggage: 2, notes: 'Train de 15h', status: 'pending', price: null, created_at: iso(now - 600e3) },
+      { id: uuid(), client_id: C2, driver_id: D1, pickup_address: 'Gare du Nord', dropoff_address: 'Orly T3', pickup_at: iso(now + 26 * H), passengers: 1, luggage: 1, notes: null, status: 'accepted', price: 48, created_at: iso(now - 864e5) },
+      { id: uuid(), client_id: C1, driver_id: D1, pickup_address: 'Bastille', dropoff_address: 'Roissy CDG T2', pickup_at: iso(now - 5 * H), passengers: 1, luggage: 1, notes: null, status: 'completed', price: 55, started_at: iso(now - 5 * H), completed_at: iso(now - 4.2 * H), created_at: iso(now - 2 * 864e5) },
+    ],
+    messages: [{ id: uuid(), client_id: C1, driver_id: D1, sender_id: C1, body: 'Bonjour Karim, vous êtes dispo demain matin ?', created_at: iso(now - 3600e3), read_at: null }],
+    expenses: [{ id: uuid(), driver_id: D1, spent_on: day(now), category: 'carburant', label: 'Recharge', amount_ttc: 18.5, vat_amount: 3.08 }],
+    revenues: [{ id: uuid(), driver_id: D1, earned_on: day(now), source: 'Uber', amount_ttc: 120, rides_count: 6, hours: 4, label: null }],
+    invoices: [], invoice_lines: [], invoice_events: [], counters: {},
+    status_log: [{ driver_id: D1, status: 'online', changed_at: iso(now - 2 * H) }],
+  };
+  window.__MOCK_DB__ = db;
+
+  let uid = localStorage.getItem('mockUid') || null;
+  const authCbs = [], subs = [];
+  const me = () => { if (!uid) throw new Error('Connexion requise'); return uid; };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const prof = (id) => clone(db.profiles.find((p) => p.id === id) || null);
+  const drv = (id) => { const d = db.drivers.find((x) => x.id === id); return d ? { ...clone(d), profile: prof(id) } : null; };
+  const emit = (table, eventType, row, old = null) => subs.filter((s) => s.table === table).forEach((s) => setTimeout(() => s.cb({ eventType, new: clone(row), old: old && clone(old) }), 10));
+  const wait = (v) => new Promise((r) => setTimeout(() => r(v), 15));
+  const withRefs = (b) => ({ ...clone(b), client: prof(b.client_id), driver: drv(b.driver_id) });
+  const linked = (c, d) => db.contacts.some((x) => x.client_id === c && x.driver_id === d);
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  window.__VTC_BACKEND__ = () => ({
+    get uid() { return uid; },
+    async getSession() { return uid ? { user: { id: uid } } : null; },
+    onAuthChange(cb) { authCbs.push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
+    async signUp({ email, password, role, first_name, last_name, phone }) {
+      if (db.users.some((u) => u.email === email)) throw new Error('Un compte existe déjà avec cet e-mail. Connectez-vous.');
+      const id = uuid(); db.users.push({ id, email, password });
+      db.profiles.push({ id, role, first_name, last_name, phone: phone || null, email, avatar_url: null, created_at: iso(Date.now()) });
+      if (role === 'driver') {
+        db.drivers.push({ id, public_code: 'NEW' + Math.random().toString(36).slice(2, 6).toUpperCase(), status: 'offline', languages: [], amenities: [], card_color: '#0f1729', created_at: iso(Date.now()) });
+        db.driver_private.push({ id, vat_regime: 'franchise', vat_rate: 10 });
+      }
+      uid = id; localStorage.setItem('mockUid', id); authCbs.forEach((cb) => cb('SIGNED_IN', { user: { id } }));
+      return { needsConfirmation: false };
+    },
+    async signIn(email, password) {
+      const u = db.users.find((x) => x.email === email && x.password === password);
+      if (!u) throw new Error('E-mail ou mot de passe incorrect.');
+      uid = u.id; localStorage.setItem('mockUid', uid); authCbs.forEach((cb) => cb('SIGNED_IN', { user: { id: uid } })); return {};
+    },
+    async signOut() { uid = null; localStorage.removeItem('mockUid'); authCbs.forEach((cb) => cb('SIGNED_OUT', null)); },
+    async resetPassword() {}, async updatePassword() {},
+    async getMyProfile() { return wait(prof(me())); },
+    async updateProfile(p) { Object.assign(db.profiles.find((x) => x.id === me()), p); return prof(me()); },
+    async uploadPhoto() { return 'icons/icon-192.png'; },
+    async getMyDriver() { return wait(clone(db.drivers.find((d) => d.id === me()))); },
+    async updateDriver(p) {
+      const d = db.drivers.find((x) => x.id === me()); const old = clone(d);
+      if (p.status && p.status !== d.status) db.status_log.push({ driver_id: d.id, status: p.status, changed_at: iso(Date.now()) });
+      Object.assign(d, p); emit('drivers', 'UPDATE', d, old); return clone(d);
+    },
+    async setStatus(status) { return this.updateDriver({ status }); },
+    async getDriverPrivate() { return clone(db.driver_private.find((x) => x.id === me())); },
+    async updateDriverPrivate(p) { const x = db.driver_private.find((y) => y.id === me()); Object.assign(x, p); return clone(x); },
+    async getDriverCard(code) {
+      const d = db.drivers.find((x) => x.public_code === code.toUpperCase()); if (!d) return null;
+      const p = prof(d.id);
+      return { ...clone(d), driver_id: d.id, first_name: p.first_name, last_initial: p.last_name[0], avatar_url: p.avatar_url,
+        completed_rides: db.bookings.filter((b) => b.driver_id === d.id && b.status === 'completed').length };
+    },
+    async statusLog(from, to) { return clone(db.status_log.filter((s) => s.driver_id === me() && new Date(s.changed_at) < to)); },
+    async addDriverByCode(code) {
+      const d = db.drivers.find((x) => x.public_code === code.toUpperCase());
+      if (!d) throw new Error('Code chauffeur inconnu');
+      if (!linked(me(), d.id)) db.contacts.push({ client_id: me(), driver_id: d.id, client_favorite: false, driver_favorite: false, hidden_by_client: false, created_at: iso(Date.now()) });
+      else db.contacts.find((c) => c.client_id === me() && c.driver_id === d.id).hidden_by_client = false;
+      return d.id;
+    },
+    async listMyDrivers() { return wait(db.contacts.filter((c) => c.client_id === me() && !c.hidden_by_client).map((c) => ({ ...clone(c), driver: drv(c.driver_id) }))); },
+    async getDriver(id) { if (!linked(me(), id) && id !== me()) throw new Error('Chauffeur introuvable'); return wait(drv(id)); },
+    async listMyClients() { return wait(db.contacts.filter((c) => c.driver_id === me()).map((c) => ({ ...clone(c), client: prof(c.client_id) }))); },
+    async updateContact(c, d, p) { const x = db.contacts.find((y) => y.client_id === c && y.driver_id === d); Object.assign(x, p); return clone(x); },
+    async listAvailability(driverId, from, to) { return clone(db.availability.filter((a) => a.driver_id === driverId && new Date(a.starts_at) < to && new Date(a.ends_at) > from)); },
+    async addAvailability(row) { const a = { id: uuid(), ...row, driver_id: me() }; db.availability.push(a); return clone(a); },
+    async removeAvailability(id) { db.availability = db.availability.filter((a) => a.id !== id); },
+    async listBookings({ from, to, status } = {}) {
+      return wait(db.bookings.filter((b) => (b.client_id === me() || b.driver_id === me()) && (!from || new Date(b.pickup_at) >= from)
+        && (!to || new Date(b.pickup_at) < to) && (!status || status.includes(b.status))).sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at)).map(withRefs));
+    },
+    async listCompletedBookings(from, to) { return clone(db.bookings.filter((b) => b.driver_id === me() && b.status === 'completed' && new Date(b.completed_at) >= from && new Date(b.completed_at) < to)); },
+    async getBooking(id) { const b = db.bookings.find((x) => x.id === id && (x.client_id === me() || x.driver_id === me())); if (!b) throw new Error('Course introuvable'); return wait(withRefs(b)); },
+    async createBooking(b) {
+      if (!linked(me(), b.driver_id)) throw new Error('Ce chauffeur ne fait pas partie de vos contacts');
+      const row = { id: uuid(), ...b, client_id: me(), status: 'pending', price: null, created_at: iso(Date.now()) }; db.bookings.push(row); emit('bookings', 'INSERT', row); return clone(row);
+    },
+    async updateBooking(id, p) {
+      const b = db.bookings.find((x) => x.id === id); const old = clone(b);
+      if (p.status === 'in_progress') p.started_at = iso(Date.now());
+      if (p.status === 'completed') { p.completed_at = iso(Date.now()); p.started_at = b.started_at || iso(Date.now() - 1800e3); }
+      if (p.status === 'cancelled') p.cancelled_by = me();
+      Object.assign(b, p); emit('bookings', 'UPDATE', b, old); return clone(b);
+    },
+    async listMessages(c, d) { return clone(db.messages.filter((m) => m.client_id === c && m.driver_id === d).sort((a, b) => new Date(a.created_at) - new Date(b.created_at))); },
+    async listRecentMessages() { return clone(db.messages.filter((m) => m.client_id === me() || m.driver_id === me()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))); },
+    async sendMessage({ client_id, driver_id, body, booking_id = null }) {
+      if (!linked(client_id, driver_id) || ![client_id, driver_id].includes(me())) throw new Error('Conversation non autorisée');
+      const m = { id: uuid(), client_id, driver_id, sender_id: me(), body, booking_id, created_at: iso(Date.now()), read_at: null };
+      db.messages.push(m); emit('messages', 'INSERT', m); return wait(clone(m));
+    },
+    async markRead(c, d) { let n = 0; db.messages.forEach((m) => { if (m.client_id === c && m.driver_id === d && m.sender_id !== me() && !m.read_at) { m.read_at = iso(Date.now()); n++; } }); return n; },
+    async listExpenses(from, to) { return clone(db.expenses.filter((e) => e.driver_id === me() && e.spent_on >= from && e.spent_on <= to)); },
+    async addExpense(r) { const e = { id: uuid(), ...r, driver_id: me() }; db.expenses.push(e); return clone(e); },
+    async removeExpense(id) { db.expenses = db.expenses.filter((e) => e.id !== id); },
+    async listRevenues(from, to) { return clone(db.revenues.filter((e) => e.driver_id === me() && e.earned_on >= from && e.earned_on <= to)); },
+    async addRevenue(r) { const e = { id: uuid(), ...r, driver_id: me() }; db.revenues.push(e); return clone(e); },
+    async removeRevenue(id) { db.revenues = db.revenues.filter((e) => e.id !== id); },
+    async listInvoices() { return clone(db.invoices.filter((i) => i.driver_id === me() || (i.client_profile_id === me() && i.status === 'issued')).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))); },
+    async getInvoice(id) {
+      const inv = db.invoices.find((i) => i.id === id && (i.driver_id === me() || (i.client_profile_id === me() && i.status === 'issued')));
+      if (!inv) throw new Error('Facture introuvable');
+      return wait({ inv: clone(inv), lines: clone(db.invoice_lines.filter((l) => l.invoice_id === id).sort((a, b) => a.position - b.position)),
+        events: inv.driver_id === me() ? clone(db.invoice_events.filter((e) => e.invoice_id === id)) : [] });
+    },
+    async createInvoice(row) {
+      const inv = { id: uuid(), kind: 'invoice', status: 'draft', number: null, client_name: '', client_is_business: false, vat_regime: 'franchise', total_ht: 0, total_vat: 0, total_ttc: 0, created_at: iso(Date.now()), ...row, driver_id: me() };
+      db.invoices.push(inv); db.invoice_events.push({ invoice_id: inv.id, event: 'created', at: iso(Date.now()) }); return clone(inv);
+    },
+    async updateInvoice(id, p) {
+      const inv = db.invoices.find((i) => i.id === id && i.driver_id === me());
+      if (inv.status === 'issued' && Object.keys(p).some((k) => !['paid_at', 'payment_method', 'sent_at'].includes(k))) throw new Error('Une facture émise est définitive');
+      if (inv.status === 'issued' && 'paid_at' in p && p.paid_at !== inv.paid_at) db.invoice_events.push({ invoice_id: id, event: p.paid_at ? 'paid' : 'unpaid', at: iso(Date.now()) });
+      if (inv.status === 'issued' && p.sent_at && p.sent_at !== inv.sent_at) db.invoice_events.push({ invoice_id: id, event: 'sent', at: iso(Date.now()) });
+      Object.assign(inv, p); return clone(inv);
+    },
+    async replaceLines(invoiceId, lines) {
+      if (db.invoices.find((i) => i.id === invoiceId).status === 'issued') throw new Error('Facture émise');
+      db.invoice_lines = db.invoice_lines.filter((l) => l.invoice_id !== invoiceId);
+      const rows = lines.map((l, i) => ({ id: uuid(), invoice_id: invoiceId, position: i, description: l.description, quantity: l.quantity, unit_price_ht: l.unit_price_ht, vat_rate: l.vat_rate }));
+      db.invoice_lines.push(...rows); return clone(rows);
+    },
+    async deleteDraft(id) { db.invoices = db.invoices.filter((i) => !(i.id === id && i.status === 'draft')); },
+    async issueInvoice(id) {
+      const inv = db.invoices.find((i) => i.id === id && i.driver_id === me());
+      const lines = db.invoice_lines.filter((l) => l.invoice_id === id);
+      const y = new Date().getFullYear(), k = `${inv.kind}-${y}`;
+      db.counters[k] = (db.counters[k] || 0) + 1;
+      let ht = 0, vat = 0;
+      lines.forEach((l) => { const lh = r2(l.quantity * l.unit_price_ht); ht += lh; vat += inv.vat_regime === 'franchise' ? 0 : r2(lh * l.vat_rate / 100); });
+      const priv = db.driver_private.find((x) => x.id === me()); const p = prof(me());
+      Object.assign(inv, { status: 'issued', number: `${inv.kind === 'credit_note' ? 'AV' : 'F'}-${y}-${String(db.counters[k]).padStart(4, '0')}`,
+        issue_date: day(Date.now()), issued_at: iso(Date.now()), total_ht: r2(ht), total_vat: r2(vat), total_ttc: r2(ht + vat),
+        seller: { ...priv, first_name: p.first_name, last_name: p.last_name, phone: p.phone, email: p.email } });
+      db.invoice_events.push({ invoice_id: id, event: 'issued', at: iso(Date.now()) });
+      return clone(inv);
+    },
+    async createCreditNote(id) {
+      const src = db.invoices.find((i) => i.id === id);
+      const cn = await this.createInvoice({ kind: 'credit_note', original_invoice_id: id, client_profile_id: src.client_profile_id, client_name: src.client_name,
+        client_address: src.client_address, client_email: src.client_email, service_date: src.service_date, vat_regime: src.vat_regime });
+      await this.replaceLines(cn.id, db.invoice_lines.filter((l) => l.invoice_id === id).map((l) => ({ ...l, quantity: -l.quantity })));
+      db.invoice_events.push({ invoice_id: id, event: 'credit_note_created', at: iso(Date.now()) });
+      return cn.id;
+    },
+    subscribe(name, table, filter, cb) { const s = { table, cb }; subs.push(s); return () => subs.splice(subs.indexOf(s), 1); },
+    async exportAll() { return { exported_at: iso(Date.now()), user_id: me(), tables: clone(db) }; },
+  });
+})();

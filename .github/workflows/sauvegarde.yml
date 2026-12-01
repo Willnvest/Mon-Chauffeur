@@ -1,0 +1,37 @@
+# Sauvegarde complète et automatique de la base chaque nuit (gratuit).
+# Activation : ajouter le secret SUPABASE_DB_URL dans le dépôt GitHub
+#   (Settings > Secrets and variables > Actions > New repository secret)
+#   valeur : la "Connection string" URI de Supabase (Project Settings > Database), mot de passe inclus.
+# Les sauvegardes sont chiffrées (secret SAUVEGARDE_MOT_DE_PASSE) avant d'être conservées 90 jours
+# dans l'onglet Actions du dépôt : un dépôt public ne doit jamais contenir de données en clair.
+name: Sauvegarde de la base
+on:
+  schedule:
+    - cron: '43 2 * * *'
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier la configuration
+        env: { DB: '${{ secrets.SUPABASE_DB_URL }}', PW: '${{ secrets.SAUVEGARDE_MOT_DE_PASSE }}' }
+        run: |
+          if [ -z "$DB" ] || [ -z "$PW" ]; then echo "Secrets absents : sauvegarde non configurée."; exit 1; fi
+      - name: Installer le client PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - name: Exporter et chiffrer
+        env: { DB: '${{ secrets.SUPABASE_DB_URL }}', PW: '${{ secrets.SAUVEGARDE_MOT_DE_PASSE }}' }
+        run: |
+          STAMP=$(date -u +%Y-%m-%d)
+          /usr/lib/postgresql/17/bin/pg_dump "$DB" --schema=public --schema=auth --no-owner --no-privileges -Fc -f base.dump
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in base.dump -out "sauvegarde-$STAMP.dump.enc" -pass env:PW
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sauvegarde-base
+          path: sauvegarde-*.dump.enc
+          retention-days: 90

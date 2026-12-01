@@ -1,0 +1,895 @@
+-- =====================================================================
+-- VTC Direct — schéma initial (migration 001)
+-- Cible : Supabase (PostgreSQL 15+). Idempotence non requise : chaque
+-- migration est appliquée une seule fois, dans l'ordre des noms de fichier.
+-- Règle d'or : les migrations suivantes AJOUTENT ou MODIFIENT, elles ne
+-- suppriment jamais de données (comptes, courses, factures, messages).
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------
+-- Version du schéma (traçabilité des migrations appliquées)
+-- ---------------------------------------------------------------------
+create table if not exists public.schema_version (
+  version     text primary key,
+  applied_at  timestamptz not null default now(),
+  description text
+);
+
+-- ---------------------------------------------------------------------
+-- Profils (un par compte auth)
+-- ---------------------------------------------------------------------
+create table public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  role        text not null check (role in ('driver','client')),
+  first_name  text not null default '' check (char_length(first_name) <= 80),
+  last_name   text not null default '' check (char_length(last_name) <= 80),
+  phone       text check (char_length(phone) <= 30),
+  email       text check (char_length(email) <= 200),
+  avatar_url  text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- Chauffeur : informations visibles par ses clients
+create table public.drivers (
+  id                 uuid primary key references public.profiles(id) on delete cascade,
+  public_code        text not null unique,
+  status             text not null default 'offline' check (status in ('online','busy','offline')),
+  status_updated_at  timestamptz not null default now(),
+  bio                text check (char_length(bio) <= 500),
+  languages          text[] not null default '{}',
+  amenities          text[] not null default '{}',
+  vehicle_type       text check (char_length(vehicle_type) <= 40),
+  vehicle_brand      text check (char_length(vehicle_brand) <= 40),
+  vehicle_model      text check (char_length(vehicle_model) <= 40),
+  vehicle_color      text check (char_length(vehicle_color) <= 30),
+  vehicle_seats      int check (vehicle_seats between 1 and 9),
+  vehicle_plate      text check (char_length(vehicle_plate) <= 15),
+  show_plate         boolean not null default false,
+  vehicle_photo_url  text,
+  card_tagline       text check (char_length(card_tagline) <= 120),
+  card_color         text not null default '#0f1729' check (card_color ~ '^#[0-9a-fA-F]{6}$'),
+  default_rate_km    numeric(8,2) check (default_rate_km >= 0),
+  default_base_fare  numeric(8,2) check (default_base_fare >= 0),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+-- Chauffeur : informations réglementaires et de facturation (privées)
+create table public.driver_private (
+  id                  uuid primary key references public.drivers(id) on delete cascade,
+  legal_name          text check (char_length(legal_name) <= 120),   -- nom ou raison sociale
+  legal_form          text check (char_length(legal_form) <= 60),    -- EI, micro-entreprise, SASU…
+  siren               text check (siren ~ '^[0-9]{9}$'),
+  siret               text check (siret ~ '^[0-9]{14}$'),
+  vat_number          text check (char_length(vat_number) <= 20),
+  address_line        text check (char_length(address_line) <= 200),
+  postal_code         text check (char_length(postal_code) <= 10),
+  city                text check (char_length(city) <= 80),
+  vtc_card_number     text check (char_length(vtc_card_number) <= 40),
+  vtc_card_expiry     date,
+  evtc_number         text check (char_length(evtc_number) <= 40),   -- inscription au registre VTC
+  insurance_company   text check (char_length(insurance_company) <= 80),
+  insurance_policy    text check (char_length(insurance_policy) <= 60),
+  vat_regime          text not null default 'franchise' check (vat_regime in ('franchise','tva')),
+  vat_rate            numeric(5,2) not null default 10.00 check (vat_rate between 0 and 30),
+  payment_terms       text not null default 'Paiement à réception' check (char_length(payment_terms) <= 200),
+  invoice_footer      text check (char_length(invoice_footer) <= 500),
+  updated_at          timestamptz not null default now()
+);
+
+-- Journal des statuts (sert à calculer les heures en ligne)
+create table public.driver_status_log (
+  id          bigint generated always as identity primary key,
+  driver_id   uuid not null references public.drivers(id) on delete cascade,
+  status      text not null check (status in ('online','busy','offline')),
+  changed_at  timestamptz not null default now()
+);
+create index on public.driver_status_log (driver_id, changed_at);
+
+-- Lien client ↔ chauffeur (carnet de contacts des deux côtés)
+create table public.contacts (
+  client_id         uuid not null references public.profiles(id) on delete cascade,
+  driver_id         uuid not null references public.drivers(id) on delete cascade,
+  client_favorite   boolean not null default false,  -- le client met ce chauffeur en favori
+  driver_favorite   boolean not null default false,  -- le chauffeur met ce client en favori
+  driver_note       text check (char_length(driver_note) <= 500),
+  hidden_by_client  boolean not null default false,  -- le client a retiré le chauffeur de ses contacts
+  created_at        timestamptz not null default now(),
+  primary key (client_id, driver_id)
+);
+create index on public.contacts (driver_id);
+
+-- Disponibilités / indisponibilités planifiées du chauffeur
+create table public.availability (
+  id          uuid primary key default gen_random_uuid(),
+  driver_id   uuid not null references public.drivers(id) on delete cascade,
+  starts_at   timestamptz not null,
+  ends_at     timestamptz not null,
+  kind        text not null default 'available' check (kind in ('available','unavailable')),
+  note        text check (char_length(note) <= 200),
+  created_at  timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create index on public.availability (driver_id, starts_at);
+
+-- Réservations
+create table public.bookings (
+  id               uuid primary key default gen_random_uuid(),
+  client_id        uuid not null references public.profiles(id),
+  driver_id        uuid not null references public.drivers(id),
+  pickup_address   text not null check (char_length(pickup_address) between 3 and 300),
+  dropoff_address  text not null check (char_length(dropoff_address) between 3 and 300),
+  pickup_at        timestamptz not null,
+  passengers       int not null default 1 check (passengers between 1 and 8),
+  luggage          int not null default 0 check (luggage between 0 and 10),
+  notes            text check (char_length(notes) <= 1000),
+  status           text not null default 'pending'
+                   check (status in ('pending','accepted','refused','cancelled','in_progress','completed')),
+  price            numeric(10,2) check (price >= 0),          -- prix annoncé / final (TTC)
+  distance_km      numeric(8,2) check (distance_km >= 0),
+  driver_message   text check (char_length(driver_message) <= 500),
+  cancelled_by     uuid references public.profiles(id),
+  started_at       timestamptz,
+  completed_at     timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index on public.bookings (driver_id, pickup_at);
+create index on public.bookings (client_id, pickup_at);
+
+-- Messagerie (une conversation = un couple client/chauffeur)
+create table public.messages (
+  id          uuid primary key default gen_random_uuid(),
+  client_id   uuid not null references public.profiles(id) on delete cascade,
+  driver_id   uuid not null references public.drivers(id) on delete cascade,
+  sender_id   uuid not null references public.profiles(id) on delete cascade,
+  body        text not null check (char_length(body) between 1 and 2000),
+  booking_id  uuid references public.bookings(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  read_at     timestamptz
+);
+create index on public.messages (client_id, driver_id, created_at);
+
+-- Dépenses professionnelles du chauffeur
+create table public.expenses (
+  id          uuid primary key default gen_random_uuid(),
+  driver_id   uuid not null references public.drivers(id) on delete cascade,
+  spent_on    date not null,
+  category    text not null check (category in ('carburant','recharge','entretien','assurance','peage','parking','lavage','telephone','commission','credit_leasing','autre')),
+  label       text check (char_length(label) <= 200),
+  amount_ttc  numeric(10,2) not null check (amount_ttc >= 0),
+  vat_amount  numeric(10,2) not null default 0 check (vat_amount >= 0),
+  created_at  timestamptz not null default now()
+);
+create index on public.expenses (driver_id, spent_on);
+
+-- Recettes hors application (courses Uber, Bolt, espèces…) pour un CA complet
+create table public.revenues (
+  id           uuid primary key default gen_random_uuid(),
+  driver_id    uuid not null references public.drivers(id) on delete cascade,
+  earned_on    date not null,
+  source       text not null default 'autre' check (char_length(source) <= 40),
+  amount_ttc   numeric(10,2) not null check (amount_ttc >= 0),
+  rides_count  int not null default 0 check (rides_count >= 0),
+  hours        numeric(5,2) not null default 0 check (hours >= 0),
+  label        text check (char_length(label) <= 200),
+  created_at   timestamptz not null default now()
+);
+create index on public.revenues (driver_id, earned_on);
+
+-- ---------------------------------------------------------------------
+-- Facturation
+-- ---------------------------------------------------------------------
+create table public.invoice_counters (
+  driver_id  uuid not null references public.drivers(id) on delete cascade,
+  kind       text not null check (kind in ('invoice','credit_note')),
+  year       int  not null,
+  last_seq   int  not null default 0,
+  primary key (driver_id, kind, year)
+);
+
+create table public.invoices (
+  id                   uuid primary key default gen_random_uuid(),
+  driver_id            uuid not null references public.drivers(id),
+  kind                 text not null default 'invoice' check (kind in ('invoice','credit_note')),
+  status               text not null default 'draft' check (status in ('draft','issued')),
+  number               text,                    -- attribué à l'émission, jamais avant
+  year                 int,
+  seq                  int,
+  issue_date           date,
+  service_date         date,
+  booking_id           uuid references public.bookings(id) on delete set null,
+  original_invoice_id  uuid references public.invoices(id),   -- pour un avoir
+  client_profile_id    uuid references public.profiles(id) on delete set null,
+  client_name          text not null default '' check (char_length(client_name) <= 160),
+  client_address       text check (char_length(client_address) <= 300),
+  client_email         text check (char_length(client_email) <= 200),
+  client_siren         text check (client_siren is null or client_siren ~ '^[0-9]{9}$'),
+  client_is_business   boolean not null default false,
+  pickup_address       text check (char_length(pickup_address) <= 300),
+  dropoff_address      text check (char_length(dropoff_address) <= 300),
+  seller               jsonb,                   -- instantané des infos vendeur à l'émission
+  vat_regime           text not null default 'franchise' check (vat_regime in ('franchise','tva')),
+  total_ht             numeric(12,2) not null default 0,
+  total_vat            numeric(12,2) not null default 0,
+  total_ttc            numeric(12,2) not null default 0,
+  payment_terms        text,
+  payment_method       text check (payment_method in ('especes','carte','virement','autre')),
+  paid_at              timestamptz,
+  sent_at              timestamptz,
+  notes                text check (char_length(notes) <= 1000),
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  issued_at            timestamptz,
+  unique (driver_id, number),
+  check (status = 'draft' or (number is not null and issue_date is not null))
+);
+create index on public.invoices (driver_id, created_at);
+
+create table public.invoice_lines (
+  id             uuid primary key default gen_random_uuid(),
+  invoice_id     uuid not null references public.invoices(id) on delete cascade,
+  position       int not null default 0,
+  description    text not null check (char_length(description) between 1 and 300),
+  quantity       numeric(10,2) not null default 1,
+  unit_price_ht  numeric(12,2) not null,
+  vat_rate       numeric(5,2) not null default 0 check (vat_rate between 0 and 30),
+  created_at     timestamptz not null default now()
+);
+create index on public.invoice_lines (invoice_id, position);
+
+-- Journal inaltérable des événements de facturation
+create table public.invoice_events (
+  id          bigint generated always as identity primary key,
+  invoice_id  uuid not null references public.invoices(id),
+  driver_id   uuid not null,
+  event       text not null,
+  detail      jsonb,
+  at          timestamptz not null default now()
+);
+
+-- =====================================================================
+-- Fonctions utilitaires
+-- =====================================================================
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin new.updated_at := now(); return new; end $$;
+
+create trigger t_profiles_upd  before update on public.profiles  for each row execute function public.touch_updated_at();
+create trigger t_drivers_upd   before update on public.drivers   for each row execute function public.touch_updated_at();
+create trigger t_dpriv_upd     before update on public.driver_private for each row execute function public.touch_updated_at();
+create trigger t_bookings_upd  before update on public.bookings  for each row execute function public.touch_updated_at();
+create trigger t_invoices_upd  before update on public.invoices  for each row execute function public.touch_updated_at();
+
+create or replace function public.gen_public_code() returns text
+language plpgsql as $$
+declare
+  alphabet text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  code text;
+  i int;
+begin
+  loop
+    code := '';
+    for i in 1..7 loop
+      code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
+    end loop;
+    exit when not exists (select 1 from public.drivers where public_code = code);
+  end loop;
+  return code;
+end $$;
+
+-- Création automatique du profil à l'inscription
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  r text := coalesce(new.raw_user_meta_data->>'role', 'client');
+begin
+  if r not in ('driver','client') then r := 'client'; end if;
+  insert into public.profiles (id, role, first_name, last_name, phone, email)
+  values (new.id, r,
+          left(coalesce(new.raw_user_meta_data->>'first_name',''), 80),
+          left(coalesce(new.raw_user_meta_data->>'last_name',''), 80),
+          left(new.raw_user_meta_data->>'phone', 30),
+          new.email);
+  if r = 'driver' then
+    insert into public.drivers (id, public_code) values (new.id, public.gen_public_code());
+    insert into public.driver_private (id) values (new.id);
+  end if;
+  return new;
+end $$;
+
+create trigger on_auth_user_created
+  after insert on auth.users for each row execute function public.handle_new_user();
+
+-- Le rôle d'un profil ne peut pas être modifié par l'utilisateur
+create or replace function public.protect_profile() returns trigger
+language plpgsql as $$
+begin
+  if new.role <> old.role or new.id <> old.id then
+    raise exception 'Le rôle d''un compte ne peut pas être modifié';
+  end if;
+  return new;
+end $$;
+create trigger t_profiles_protect before update on public.profiles for each row execute function public.protect_profile();
+
+-- Statut chauffeur : horodatage + journal ; code public non modifiable
+create or replace function public.driver_before_update() returns trigger
+language plpgsql as $$
+begin
+  if new.public_code <> old.public_code then
+    raise exception 'Le code public ne peut pas être modifié';
+  end if;
+  if new.status <> old.status then
+    new.status_updated_at := now();
+  end if;
+  return new;
+end $$;
+create trigger t_drivers_before before update on public.drivers for each row execute function public.driver_before_update();
+
+create or replace function public.driver_status_logger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or new.status <> old.status then
+    insert into public.driver_status_log (driver_id, status) values (new.id, new.status);
+  end if;
+  return new;
+end $$;
+create trigger t_drivers_status_log after insert or update of status on public.drivers
+  for each row execute function public.driver_status_logger();
+
+-- Helpers de droits
+create or replace function public.is_contact(p_client uuid, p_driver uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.contacts c where c.client_id = p_client and c.driver_id = p_driver);
+$$;
+
+create or replace function public.my_role() returns text
+language sql stable security definer set search_path = public as $$
+  select role from public.profiles where id = auth.uid();
+$$;
+
+-- =====================================================================
+-- Réservations : règles de transition de statut
+-- =====================================================================
+create or replace function public.booking_rules() returns trigger
+language plpgsql as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if tg_op = 'INSERT' then
+    if uid is not null and uid <> new.client_id then
+      raise exception 'Une réservation ne peut être créée que par le client lui-même';
+    end if;
+    if not public.is_contact(new.client_id, new.driver_id) then
+      raise exception 'Ce chauffeur ne fait pas partie de vos contacts';
+    end if;
+    if new.pickup_at < now() - interval '10 minutes' then
+      raise exception 'La date de prise en charge est dépassée';
+    end if;
+    new.status := 'pending';
+    new.started_at := null; new.completed_at := null; new.cancelled_by := null;
+    return new;
+  end if;
+
+  -- UPDATE : champs d'identité figés
+  if new.client_id <> old.client_id or new.driver_id <> old.driver_id or new.created_at <> old.created_at then
+    raise exception 'Champs non modifiables';
+  end if;
+
+  if uid is null then return new; end if;  -- service interne
+
+  if uid = old.client_id and uid <> old.driver_id then
+    -- Le client peut : modifier une demande en attente, ou annuler
+    if new.status = old.status and old.status = 'pending' then
+      if new.price is distinct from old.price or new.driver_message is distinct from old.driver_message then
+        raise exception 'Le prix et la réponse sont fixés par le chauffeur';
+      end if;
+      return new;
+    elsif new.status = 'cancelled' and old.status in ('pending','accepted') then
+      new.cancelled_by := uid;
+      return new;
+    else
+      raise exception 'Action non autorisée pour le client (% → %)', old.status, new.status;
+    end if;
+  elsif uid = old.driver_id then
+    if new.pickup_address <> old.pickup_address or new.dropoff_address <> old.dropoff_address
+       or new.pickup_at <> old.pickup_at or new.passengers <> old.passengers
+       or new.notes is distinct from old.notes then
+      raise exception 'Les informations de la demande appartiennent au client';
+    end if;
+    if new.status = old.status then
+      return new;  -- ajustement du prix / message
+    end if;
+    if (old.status = 'pending'     and new.status in ('accepted','refused'))
+    or (old.status = 'accepted'    and new.status in ('in_progress','cancelled','completed'))
+    or (old.status = 'in_progress' and new.status = 'completed') then
+      if new.status = 'cancelled' then new.cancelled_by := uid; end if;
+      if new.status = 'in_progress' then new.started_at := now(); end if;
+      if new.status = 'completed' then
+        new.completed_at := now();
+        new.started_at := coalesce(new.started_at, old.started_at, now());
+      end if;
+      return new;
+    end if;
+    raise exception 'Transition de statut impossible (% → %)', old.status, new.status;
+  end if;
+  raise exception 'Accès refusé';
+end $$;
+create trigger t_bookings_rules before insert or update on public.bookings
+  for each row execute function public.booking_rules();
+
+-- =====================================================================
+-- Messagerie : contrôles
+-- =====================================================================
+create or replace function public.message_rules() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.sender_id <> new.client_id and new.sender_id <> new.driver_id then
+      raise exception 'Expéditeur invalide';
+    end if;
+    if not public.is_contact(new.client_id, new.driver_id) then
+      raise exception 'Conversation impossible : pas de lien client-chauffeur';
+    end if;
+    new.read_at := null;
+    new.created_at := now();
+    return new;
+  end if;
+  -- UPDATE : seul read_at peut changer, et seulement par le destinataire
+  if new.body <> old.body or new.sender_id <> old.sender_id or new.client_id <> old.client_id
+     or new.driver_id <> old.driver_id or new.created_at <> old.created_at then
+    raise exception 'Un message envoyé ne peut pas être modifié';
+  end if;
+  if auth.uid() is not null and auth.uid() = old.sender_id and new.read_at is distinct from old.read_at then
+    raise exception 'Seul le destinataire marque un message comme lu';
+  end if;
+  return new;
+end $$;
+create trigger t_messages_rules before insert or update on public.messages
+  for each row execute function public.message_rules();
+
+-- =====================================================================
+-- Facturation : intégrité
+-- =====================================================================
+create or replace function public.invoice_guard() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.status = 'issued' then
+      raise exception 'Une facture émise ne peut pas être supprimée (établir un avoir)';
+    end if;
+    return old;
+  end if;
+  if tg_op = 'INSERT' then
+    if new.status <> 'draft' or new.number is not null then
+      raise exception 'Une facture est toujours créée en brouillon';
+    end if;
+    return new;
+  end if;
+  -- UPDATE
+  if old.status = 'issued' then
+    -- seuls le suivi du paiement et de l'envoi restent modifiables
+    if (to_jsonb(new) - array['paid_at','payment_method','sent_at','updated_at'])
+       <> (to_jsonb(old) - array['paid_at','payment_method','sent_at','updated_at']) then
+      raise exception 'Une facture émise est définitive : seul le suivi du paiement peut changer. Pour corriger, établissez un avoir.';
+    end if;
+    return new;
+  end if;
+  -- brouillon → issued uniquement via public.issue_invoice()
+  if new.status = 'issued' and coalesce(current_setting('vtc.issuing', true), '') <> 'on' then
+    raise exception 'Utiliser la fonction d''émission';
+  end if;
+  if new.status = 'draft' and (new.number is not null) then
+    raise exception 'Numéro attribué uniquement à l''émission';
+  end if;
+  return new;
+end $$;
+create trigger t_invoices_guard before insert or update or delete on public.invoices
+  for each row execute function public.invoice_guard();
+
+create or replace function public.invoice_lines_guard() returns trigger
+language plpgsql as $$
+declare
+  st text;
+begin
+  select status into st from public.invoices
+   where id = coalesce(new.invoice_id, old.invoice_id);
+  if st = 'issued' then
+    raise exception 'Les lignes d''une facture émise ne peuvent pas être modifiées';
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end $$;
+create trigger t_invoice_lines_guard before insert or update or delete on public.invoice_lines
+  for each row execute function public.invoice_lines_guard();
+
+create or replace function public.invoice_events_guard() returns trigger
+language plpgsql as $$
+begin raise exception 'Journal de facturation inaltérable'; end $$;
+create trigger t_invoice_events_guard before update or delete on public.invoice_events
+  for each row execute function public.invoice_events_guard();
+
+-- Émission : numérotation chronologique continue et sans trou, par chauffeur/type/année
+create or replace function public.issue_invoice(p_invoice uuid, p_issue_date date default current_date)
+returns public.invoices
+language plpgsql security definer set search_path = public as $$
+declare
+  inv public.invoices;
+  dp  public.driver_private;
+  pr  public.profiles;
+  y   int;
+  s   int;
+  n_lines int;
+  ht numeric(12,2); tva numeric(12,2);
+  prefix text;
+begin
+  select * into inv from public.invoices where id = p_invoice for update;
+  if not found or inv.driver_id <> auth.uid() then
+    raise exception 'Facture introuvable';
+  end if;
+  if inv.status <> 'draft' then
+    raise exception 'Facture déjà émise';
+  end if;
+  if trim(inv.client_name) = '' then
+    raise exception 'Le nom du client est obligatoire';
+  end if;
+  if inv.client_is_business and inv.client_siren is null then
+    raise exception 'Le SIREN du client professionnel est obligatoire';
+  end if;
+  select count(*) into n_lines from public.invoice_lines where invoice_id = inv.id;
+  if n_lines = 0 then raise exception 'La facture ne contient aucune ligne'; end if;
+
+  select * into dp from public.driver_private where id = inv.driver_id;
+  select * into pr from public.profiles where id = inv.driver_id;
+  if coalesce(dp.siret, '') = '' or coalesce(dp.address_line, '') = '' or coalesce(dp.legal_name, '') = '' then
+    raise exception 'Complétez vos informations légales (nom/raison sociale, SIRET, adresse) avant d''émettre';
+  end if;
+  if p_issue_date > current_date then
+    raise exception 'La date d''émission ne peut pas être dans le futur';
+  end if;
+
+  -- la date d'émission ne peut pas précéder celle de la dernière facture émise du même type
+  if exists (select 1 from public.invoices
+              where driver_id = inv.driver_id and kind = inv.kind and status = 'issued'
+                and issue_date > p_issue_date) then
+    raise exception 'Date d''émission antérieure à une facture déjà émise';
+  end if;
+
+  y := extract(year from p_issue_date)::int;
+  insert into public.invoice_counters (driver_id, kind, year, last_seq)
+  values (inv.driver_id, inv.kind, y, 1)
+  on conflict (driver_id, kind, year) do update set last_seq = public.invoice_counters.last_seq + 1
+  returning last_seq into s;
+
+  if inv.vat_regime = 'franchise' then
+    update public.invoice_lines set vat_rate = 0 where invoice_id = inv.id;
+  end if;
+  select coalesce(sum(round(quantity * unit_price_ht, 2)), 0),
+         coalesce(sum(round(round(quantity * unit_price_ht, 2) * vat_rate / 100, 2)), 0)
+    into ht, tva
+    from public.invoice_lines where invoice_id = inv.id;
+
+  if inv.kind = 'invoice' and ht < 0 then
+    raise exception 'Le total d''une facture ne peut pas être négatif (utiliser un avoir)';
+  end if;
+  if inv.kind = 'credit_note' and ht > 0 then
+    raise exception 'Le total d''un avoir doit être négatif';
+  end if;
+
+  prefix := case inv.kind when 'invoice' then 'F' else 'AV' end;
+
+  perform set_config('vtc.issuing', 'on', true);
+  update public.invoices set
+    status = 'issued',
+    year = y, seq = s,
+    number = prefix || '-' || y || '-' || lpad(s::text, 4, '0'),
+    issue_date = p_issue_date,
+    service_date = coalesce(service_date, p_issue_date),
+    total_ht = ht, total_vat = tva, total_ttc = ht + tva,
+    payment_terms = coalesce(payment_terms, dp.payment_terms),
+    issued_at = now(),
+    seller = jsonb_build_object(
+      'legal_name', dp.legal_name, 'legal_form', dp.legal_form,
+      'first_name', pr.first_name, 'last_name', pr.last_name,
+      'siren', dp.siren, 'siret', dp.siret, 'vat_number', dp.vat_number,
+      'address_line', dp.address_line, 'postal_code', dp.postal_code, 'city', dp.city,
+      'phone', pr.phone, 'email', pr.email,
+      'vtc_card_number', dp.vtc_card_number, 'evtc_number', dp.evtc_number,
+      'vat_regime', dp.vat_regime, 'invoice_footer', dp.invoice_footer)
+  where id = inv.id
+  returning * into inv;
+  perform set_config('vtc.issuing', 'off', true);
+
+  insert into public.invoice_events (invoice_id, driver_id, event, detail)
+  values (inv.id, inv.driver_id, 'issued',
+          jsonb_build_object('number', inv.number, 'total_ttc', inv.total_ttc));
+  return inv;
+end $$;
+
+-- Avoir : crée un brouillon d'avoir qui annule (totalement) une facture émise
+create or replace function public.create_credit_note(p_invoice uuid)
+returns public.invoices
+language plpgsql security definer set search_path = public as $$
+declare
+  src public.invoices;
+  cn  public.invoices;
+begin
+  select * into src from public.invoices where id = p_invoice;
+  if not found or src.driver_id <> auth.uid() then raise exception 'Facture introuvable'; end if;
+  if src.status <> 'issued' or src.kind <> 'invoice' then
+    raise exception 'Un avoir ne peut porter que sur une facture émise';
+  end if;
+  insert into public.invoices (driver_id, kind, original_invoice_id, client_profile_id, client_name,
+      client_address, client_email, client_siren, client_is_business, pickup_address, dropoff_address,
+      vat_regime, service_date, booking_id, notes)
+  values (src.driver_id, 'credit_note', src.id, src.client_profile_id, src.client_name,
+      src.client_address, src.client_email, src.client_siren, src.client_is_business,
+      src.pickup_address, src.dropoff_address, src.vat_regime, src.service_date, src.booking_id,
+      'Avoir sur la facture ' || src.number)
+  returning * into cn;
+  insert into public.invoice_lines (invoice_id, position, description, quantity, unit_price_ht, vat_rate)
+  select cn.id, position, description, -quantity, unit_price_ht, vat_rate
+    from public.invoice_lines where invoice_id = src.id;
+  insert into public.invoice_events (invoice_id, driver_id, event, detail)
+  values (src.id, src.driver_id, 'credit_note_created', jsonb_build_object('credit_note_id', cn.id));
+  return cn;
+end $$;
+
+-- Journalisation des paiements / envois
+create or replace function public.invoice_after_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.status = 'issued' then
+    if new.paid_at is distinct from old.paid_at then
+      insert into public.invoice_events (invoice_id, driver_id, event, detail)
+      values (new.id, new.driver_id, case when new.paid_at is null then 'unpaid' else 'paid' end,
+              jsonb_build_object('method', new.payment_method));
+    end if;
+    if new.sent_at is distinct from old.sent_at then
+      insert into public.invoice_events (invoice_id, driver_id, event) values (new.id, new.driver_id, 'sent');
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger t_invoices_after after update on public.invoices
+  for each row execute function public.invoice_after_update();
+
+-- =====================================================================
+-- Fonctions appelées par l'application (RPC)
+-- =====================================================================
+
+-- Carte de visite publique (accessible sans compte, via le QR code)
+create or replace function public.get_driver_card(p_code text)
+returns table (driver_id uuid, first_name text, last_initial text, avatar_url text, status text,
+               bio text, languages text[], amenities text[], vehicle_type text, vehicle_brand text,
+               vehicle_model text, vehicle_color text, vehicle_seats int, vehicle_photo_url text,
+               card_tagline text, card_color text, member_since timestamptz, completed_rides bigint)
+language sql stable security definer set search_path = public as $$
+  select d.id, p.first_name, left(p.last_name, 1), p.avatar_url, d.status, d.bio, d.languages,
+         d.amenities, d.vehicle_type, d.vehicle_brand, d.vehicle_model, d.vehicle_color,
+         d.vehicle_seats, d.vehicle_photo_url, d.card_tagline, d.card_color, d.created_at,
+         (select count(*) from public.bookings b where b.driver_id = d.id and b.status = 'completed')
+    from public.drivers d join public.profiles p on p.id = d.id
+   where d.public_code = upper(trim(p_code));
+$$;
+
+-- Le client ajoute un chauffeur à partir de son code (QR)
+create or replace function public.add_driver_by_code(p_code text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  did uuid;
+begin
+  if auth.uid() is null then raise exception 'Connexion requise'; end if;
+  if public.my_role() <> 'client' then raise exception 'Seul un compte client peut ajouter un chauffeur'; end if;
+  select id into did from public.drivers where public_code = upper(trim(p_code));
+  if did is null then raise exception 'Code chauffeur inconnu'; end if;
+  insert into public.contacts (client_id, driver_id) values (auth.uid(), did)
+  on conflict (client_id, driver_id) do update set hidden_by_client = false;
+  return did;
+end $$;
+
+-- Marquer une conversation comme lue
+create or replace function public.mark_conversation_read(p_client uuid, p_driver uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if auth.uid() not in (p_client, p_driver) then raise exception 'Accès refusé'; end if;
+  update public.messages set read_at = now()
+   where client_id = p_client and driver_id = p_driver
+     and sender_id <> auth.uid() and read_at is null;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- Statistiques financières sur une période (calcul transparent côté serveur)
+create or replace function public.driver_stats(p_from date, p_to date)
+returns table (rides bigint, revenue_app numeric, revenue_other numeric, revenue_total numeric,
+               expenses numeric, profit numeric, online_hours numeric, ride_hours numeric,
+               avg_ride_minutes numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  t_from timestamptz := p_from::timestamptz;
+  t_to   timestamptz := (p_to + 1)::timestamptz;
+begin
+  if public.my_role() <> 'driver' then raise exception 'Réservé aux chauffeurs'; end if;
+  return query
+  with b as (
+    select price, started_at, completed_at from public.bookings
+     where driver_id = uid and status = 'completed'
+       and completed_at >= t_from and completed_at < t_to
+  ), r as (
+    select coalesce(sum(amount_ttc),0) amt, coalesce(sum(rides_count),0) n, coalesce(sum(hours),0) h
+      from public.revenues where driver_id = uid and earned_on between p_from and p_to
+  ), e as (
+    select coalesce(sum(amount_ttc),0) amt from public.expenses
+     where driver_id = uid and spent_on between p_from and p_to
+  ), sl as (
+    select status, changed_at,
+           lead(changed_at, 1, least(now(), t_to)) over (order by changed_at) as next_at
+      from public.driver_status_log where driver_id = uid and changed_at < t_to
+  ), online as (
+    select coalesce(sum(extract(epoch from (least(next_at, t_to) - greatest(changed_at, t_from)))) / 3600, 0) h
+      from sl where status in ('online','busy') and next_at > t_from
+  )
+  select (select count(*) from b) + (select n from r),
+         (select coalesce(sum(price),0) from b),
+         (select amt from r),
+         (select coalesce(sum(price),0) from b) + (select amt from r),
+         (select amt from e),
+         (select coalesce(sum(price),0) from b) + (select amt from r) - (select amt from e),
+         round((select h from online) + (select h from r), 2),
+         round(coalesce((select sum(extract(epoch from (completed_at - started_at))) / 3600 from b), 0), 2),
+         round(coalesce((select avg(extract(epoch from (completed_at - started_at))) / 60 from b), 0), 1);
+end $$;
+
+-- =====================================================================
+-- Sécurité : Row Level Security
+-- =====================================================================
+alter table public.profiles          enable row level security;
+alter table public.drivers           enable row level security;
+alter table public.driver_private    enable row level security;
+alter table public.driver_status_log enable row level security;
+alter table public.contacts          enable row level security;
+alter table public.availability      enable row level security;
+alter table public.bookings          enable row level security;
+alter table public.messages          enable row level security;
+alter table public.expenses          enable row level security;
+alter table public.revenues          enable row level security;
+alter table public.invoice_counters  enable row level security;
+alter table public.invoices          enable row level security;
+alter table public.invoice_lines     enable row level security;
+alter table public.invoice_events    enable row level security;
+alter table public.schema_version    enable row level security;
+
+-- Profils : soi-même ; l'autre partie d'un lien client-chauffeur
+create policy profiles_select on public.profiles for select to authenticated using (
+  id = (select auth.uid())
+  or exists (select 1 from public.contacts c
+              where (c.client_id = (select auth.uid()) and c.driver_id = profiles.id)
+                 or (c.driver_id = (select auth.uid()) and c.client_id = profiles.id)));
+create policy profiles_update on public.profiles for update to authenticated
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+-- Chauffeurs : lui-même et ses clients
+create policy drivers_select on public.drivers for select to authenticated using (
+  id = (select auth.uid()) or public.is_contact((select auth.uid()), id));
+create policy drivers_update on public.drivers for update to authenticated
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+create policy dpriv_all on public.driver_private for all to authenticated
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+create policy dstatus_select on public.driver_status_log for select to authenticated
+  using (driver_id = (select auth.uid()));
+
+-- Contacts
+create policy contacts_select on public.contacts for select to authenticated
+  using (client_id = (select auth.uid()) or driver_id = (select auth.uid()));
+create policy contacts_update_client on public.contacts for update to authenticated
+  using (client_id = (select auth.uid())) with check (client_id = (select auth.uid()));
+create policy contacts_update_driver on public.contacts for update to authenticated
+  using (driver_id = (select auth.uid())) with check (driver_id = (select auth.uid()));
+
+create or replace function public.contacts_guard() returns trigger
+language plpgsql as $$
+begin
+  if auth.uid() is null then return new; end if;
+  if new.client_id <> old.client_id or new.driver_id <> old.driver_id then
+    raise exception 'Champs non modifiables';
+  end if;
+  if auth.uid() = old.client_id then
+    if new.driver_favorite <> old.driver_favorite or new.driver_note is distinct from old.driver_note then
+      raise exception 'Réservé au chauffeur';
+    end if;
+  elsif auth.uid() = old.driver_id then
+    if new.client_favorite <> old.client_favorite or new.hidden_by_client <> old.hidden_by_client then
+      raise exception 'Réservé au client';
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger t_contacts_guard before update on public.contacts for each row execute function public.contacts_guard();
+
+-- Disponibilités : le chauffeur gère, ses clients consultent
+create policy avail_select on public.availability for select to authenticated using (
+  driver_id = (select auth.uid()) or public.is_contact((select auth.uid()), driver_id));
+create policy avail_write on public.availability for all to authenticated
+  using (driver_id = (select auth.uid())) with check (driver_id = (select auth.uid()));
+
+-- Réservations
+create policy bookings_select on public.bookings for select to authenticated
+  using (client_id = (select auth.uid()) or driver_id = (select auth.uid()));
+create policy bookings_insert on public.bookings for insert to authenticated
+  with check (client_id = (select auth.uid()));
+create policy bookings_update on public.bookings for update to authenticated
+  using (client_id = (select auth.uid()) or driver_id = (select auth.uid()))
+  with check (client_id = (select auth.uid()) or driver_id = (select auth.uid()));
+
+-- Messages
+create policy messages_select on public.messages for select to authenticated
+  using (client_id = (select auth.uid()) or driver_id = (select auth.uid()));
+create policy messages_insert on public.messages for insert to authenticated
+  with check (sender_id = (select auth.uid()));
+
+-- Finances (chauffeur uniquement)
+create policy expenses_all on public.expenses for all to authenticated
+  using (driver_id = (select auth.uid())) with check (driver_id = (select auth.uid()));
+create policy revenues_all on public.revenues for all to authenticated
+  using (driver_id = (select auth.uid())) with check (driver_id = (select auth.uid()));
+
+-- Factures : le chauffeur gère ; le client voit les siennes une fois émises
+create policy invoices_select on public.invoices for select to authenticated using (
+  driver_id = (select auth.uid())
+  or (client_profile_id = (select auth.uid()) and status = 'issued'));
+create policy invoices_insert on public.invoices for insert to authenticated
+  with check (driver_id = (select auth.uid()));
+create policy invoices_update on public.invoices for update to authenticated
+  using (driver_id = (select auth.uid())) with check (driver_id = (select auth.uid()));
+create policy invoices_delete on public.invoices for delete to authenticated
+  using (driver_id = (select auth.uid()) and status = 'draft');
+
+create policy lines_select on public.invoice_lines for select to authenticated using (
+  exists (select 1 from public.invoices i where i.id = invoice_id
+           and (i.driver_id = (select auth.uid())
+                or (i.client_profile_id = (select auth.uid()) and i.status = 'issued'))));
+create policy lines_write on public.invoice_lines for all to authenticated
+  using (exists (select 1 from public.invoices i where i.id = invoice_id and i.driver_id = (select auth.uid())))
+  with check (exists (select 1 from public.invoices i where i.id = invoice_id and i.driver_id = (select auth.uid())));
+
+create policy inv_events_select on public.invoice_events for select to authenticated
+  using (driver_id = (select auth.uid()));
+
+-- Le chauffeur ne crée une facture qu'au nom d'un client qui est réellement le sien
+create or replace function public.invoice_client_check() returns trigger
+language plpgsql as $$
+begin
+  if new.client_profile_id is not null and auth.uid() is not null
+     and not public.is_contact(new.client_profile_id, new.driver_id) then
+    raise exception 'Ce client ne fait pas partie de vos contacts';
+  end if;
+  return new;
+end $$;
+create trigger t_invoices_client before insert or update of client_profile_id on public.invoices
+  for each row execute function public.invoice_client_check();
+
+-- =====================================================================
+-- Droits d'accès aux fonctions
+-- =====================================================================
+revoke all on function public.issue_invoice(uuid, date) from public, anon;
+revoke all on function public.create_credit_note(uuid) from public, anon;
+revoke all on function public.add_driver_by_code(text) from public, anon;
+revoke all on function public.mark_conversation_read(uuid, uuid) from public, anon;
+revoke all on function public.driver_stats(date, date) from public, anon;
+grant execute on function public.issue_invoice(uuid, date) to authenticated;
+grant execute on function public.create_credit_note(uuid) to authenticated;
+grant execute on function public.add_driver_by_code(text) to authenticated;
+grant execute on function public.mark_conversation_read(uuid, uuid) to authenticated;
+grant execute on function public.driver_stats(date, date) to authenticated;
+grant execute on function public.get_driver_card(text) to anon, authenticated;
+
+insert into public.schema_version (version, description)
+values ('20261201000001', 'Schéma initial : comptes, chauffeurs, contacts, réservations, messagerie, finances, facturation');
