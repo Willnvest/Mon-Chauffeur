@@ -11,6 +11,7 @@ import * as planning from './views/planning.js';
 import * as admin from './views/admin.js';
 import * as documents from './views/documents.js';
 import * as slip from './views/slip.js';
+import { ownerInitPush, ensurePush } from './lib/push.js';
 
 const root = document.getElementById('app');
 const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
@@ -191,6 +192,15 @@ async function afterLogin() {
   }
   startRealtime();
   refreshBadges();
+  setupPush();
+}
+
+// Notifications push : mise en service (administrateur principal) puis inscription de cet appareil
+async function setupPush() {
+  try {
+    if (state.admin?.is_owner) await ownerInitPush(state.api);
+    await ensurePush(state.api);
+  } catch (e) { console.warn('Notifications push :', e); }
 }
 
 async function boot() {

@@ -274,7 +274,7 @@ export async function profile(ctx) {
     const url = await api.uploadPhoto(await resizeImage(file, 512), 'avatar');
     state.profile = await api.updateProfile({ avatar_url: url }); toast('Photo enregistrée'); profile(ctx);
   });
-  root.querySelector('#notif').onclick = () => askNotifications();
+  root.querySelector('#notif').onclick = () => askNotifications(api);
   root.querySelector('#out').onclick = async () => { if (await confirmSheet('Se déconnecter ?', '', { ok: 'Se déconnecter' })) api.signOut(); };
   void dateLong; void sheet; void raw;
 }

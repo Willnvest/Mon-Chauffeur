@@ -50,3 +50,11 @@ Aucun de ces frais n'est nécessaire pour utiliser l'application.
 ## Optionnel : sauvegarde automatique chaque nuit
 
 Voir `docs/SAUVEGARDE-ET-MISES-A-JOUR.md`.
+
+## Notifications push (application fermée)
+
+1. SQL Editor : exécuter `supabase/migrations/20261202000006_notifications_push.sql`.
+2. Edge Functions › Deploy a new function › Via Editor : nom **notifications**, coller `supabase/functions/notifications/index.ts`, Deploy.
+3. Dans la fiche de la fonction : désactiver la vérification JWT (la fonction ne détient aucun secret ; la base lui transmet tout).
+4. Ouvrir l'application avec le compte administrateur principal : les clés de signature sont créées automatiquement sur son téléphone.
+5. Chaque utilisateur : Plus › Notifications. Sur iPhone, ajouter d'abord l'application à l'écran d'accueil.

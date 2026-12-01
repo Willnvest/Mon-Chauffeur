@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
 // version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
 // Les données (Supabase) ne sont jamais mises en cache ici.
-const VERSION = 'v1.2.1';
+const VERSION = 'v1.3.0';
 const CACHE = 'mon-chauffeur-' + VERSION;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -10,7 +10,7 @@ const SHELL = [
   'js/lib/format.js', 'js/lib/finance.js', 'js/lib/invoice.js', 'js/lib/qr.js', 'js/lib/pdf.js', 'js/lib/xlsx.js',
   'js/views/auth.js', 'js/views/client.js', 'js/views/driver.js', 'js/views/shared.js',
   'js/views/billing.js', 'js/views/finance.js', 'js/views/planning.js',
-  'js/views/admin.js', 'js/views/documents.js', 'js/views/slip.js', 'js/lib/slip.js', 'vendor/supabase.js',
+  'js/views/admin.js', 'js/views/documents.js', 'js/views/slip.js', 'js/lib/slip.js', 'js/lib/push.js', 'vendor/supabase.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -33,6 +33,20 @@ self.addEventListener('fetch', (e) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))));
+});
+
+// Notification reçue alors que l'application est fermée ou en arrière-plan
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Mon Chauffeur', body: e.data?.text() || '' }; }
+  const hash = typeof d.hash === 'string' && d.hash.startsWith('/') ? d.hash : '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    // application ouverte et visible : elle affiche déjà l'information elle-même
+    if (list.some((c) => c.visibilityState === 'visible' && c.focused)) return;
+    return self.registration.showNotification(d.title || 'Mon Chauffeur', {
+      body: d.body || '', tag: hash, renotify: true, data: { hash },
+      icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', vibrate: [120, 60, 120] });
+  }));
 });
 
 // Clic sur une notification : ouvre l'application au bon écran

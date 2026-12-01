@@ -5,6 +5,7 @@ import { eur, num, dateLong, dateTime, time, relativeDay, startOfDay, addDays, S
 import { summarize } from '../lib/finance.js';
 import { qrSvg } from '../lib/qr.js';
 import { PUBLIC_URL, APP_VERSION } from '../config.js';
+import { ensurePush } from '../lib/push.js';
 
 export const driverLink = (code) => `${PUBLIC_URL}#/d/${code}`;
 
@@ -300,13 +301,16 @@ export async function more({ root, state, api }) {
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>
   </div>${tabbar('driver', 'plus', state.badges)}`);
   root.querySelector('#out').onclick = async () => { if (await confirmSheet('Se déconnecter ?', 'Vos données restent enregistrées.', { ok: 'Se déconnecter' })) api.signOut(); };
-  root.querySelector('#notif').onclick = () => askNotifications();
+  root.querySelector('#notif').onclick = () => askNotifications(api);
 }
 
-export async function askNotifications() {
+export async function askNotifications(api) {
   if (!('Notification' in window)) return toast('Sur iPhone : ajoutez d\'abord l\'application à l\'écran d\'accueil (Partager › Sur l\'écran d\'accueil).', true);
   const r = await Notification.requestPermission();
-  toast(r === 'granted' ? 'Notifications activées' : 'Notifications refusées (modifiable dans les réglages du téléphone)', r !== 'granted');
+  if (r !== 'granted') return toast('Notifications refusées (modifiable dans les réglages du téléphone)', true);
+  let ok = false;
+  try { ok = await ensurePush(api); } catch (e) { console.warn(e); }
+  toast(ok ? 'Notifications activées, même téléphone verrouillé' : 'Notifications activées quand l\'application est ouverte');
 }
 
 // ---------------------------------------------------------------- Modifier profil + véhicule

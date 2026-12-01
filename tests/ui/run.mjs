@@ -68,6 +68,19 @@ await t('chauffeur : connexion et accueil', async () => {
   await page.fill('[name=password]', 'motdepasse'); await page.click('button[type=submit]');
   await page.waitForSelector('text=Bonjour Karim'); expect((await has('Nouvelles demandes')), 'demande en attente absente'); await shot('02-chauffeur-accueil');
 });
+await t('notifications : mise en service automatique par l\'administrateur principal', async () => {
+  await page.waitForFunction(() => window.__MOCK_DB__.push.config, null, { timeout: 5000 });
+  const c = await page.evaluate(() => window.__MOCK_DB__.push.config);
+  expect(/^[A-Za-z0-9_-]{87}$/.test(c.public_key), 'clé publique invalide : ' + c.public_key);
+  expect(c.private_jwk.kty === 'EC' && c.private_jwk.crv === 'P-256' && c.private_jwk.d?.length === 43, 'clé privée invalide');
+  expect(c.function_url === 'https://afzhwaezrxfiyqbevzqz.supabase.co/functions/v1/notifications', 'adresse de la fonction : ' + c.function_url);
+});
+await t('notifications : activation depuis le menu Plus', async () => {
+  await ctx.grantPermissions(['notifications']);
+  await go('/chauffeur/plus'); await page.click('#notif');
+  await page.waitForSelector('text=/Notifications activées/');
+  await go('/chauffeur');
+});
 await t('chauffeur : changer de statut (Occupé)', async () => {
   await page.click('[data-st=busy]'); await page.waitForTimeout(150);
   expect((await has('Vous êtes en course')), 'statut non mis à jour');

@@ -9,6 +9,7 @@
   const H = 3600e3;
   const D1 = 'd0000000-0000-4000-8000-000000000001', C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
   const db = {
+    push: { config: null, subs: [] },
     users: [{ id: D1, email: 'karim@test.fr', password: 'motdepasse' }, { id: C1, email: 'lea@test.fr', password: 'motdepasse' }],
     profiles: [
       { id: D1, role: 'driver', first_name: 'Karim', last_name: 'Benali', phone: '0600000001', email: 'karim@test.fr', avatar_url: null, created_at: iso(now - 400 * 864e5) },
@@ -202,6 +203,12 @@
     async removeDocument(doc) { db.documents = db.documents.filter((d) => !(d.id === doc.id && d.status !== 'approved')); },
     async documentUrl() { return 'data:text/plain,document'; },
     // ---- administration
+    async pushPublicKey() { return db.push.config?.public_key || null; },
+    async pushRegister(endpoint, p256dh, auth) { db.push.subs = db.push.subs.filter((x) => x.endpoint !== endpoint).concat({ endpoint, p256dh, auth, user_id: uid }); },
+    async adminInitPush(pub, jwk, url) {
+      if (!db.admins.find((x) => x.user_id === uid && x.is_owner)) throw new Error('Permission refusée');
+      db.push.config ||= { public_key: pub, private_jwk: jwk, function_url: url };
+    },
     async myAdmin() { const a = db.admins.find((x) => x.user_id === uid); return a ? { is_owner: a.is_owner, permissions: a.is_owner ? ['accounts', 'documents', 'incidents', 'services', 'pricing', 'admins', 'stats', 'settings', 'audit'] : a.permissions } : null; },
     async adminStats() {
       return { chauffeurs: db.profiles.filter((p) => p.role === 'driver').length, clients: db.profiles.filter((p) => p.role === 'client').length,

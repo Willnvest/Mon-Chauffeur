@@ -2,6 +2,7 @@
 // Toute l'application passe par ce fichier : il peut être remplacé (tests) sans toucher aux écrans.
 // Bibliothèque Supabase servie par l'application elle-même (vendor/supabase.js, ajoutée à la publication) :
 // aucune dépendance à un CDN tiers au moment de l'utilisation.
+import { currentEndpoint } from './lib/push.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const PROFILE_PUBLIC = 'id, first_name, last_name, phone, email, avatar_url, created_at';
@@ -56,7 +57,11 @@ export function createBackend() {
       const data = check(await sb.auth.signInWithPassword({ email, password }));
       uid = data.user.id; return data;
     },
-    async signOut() { await sb.auth.signOut(); uid = null; },
+    async signOut() {
+      // cet appareil ne doit plus recevoir les notifications du compte qui se déconnecte
+      try { const ep = await currentEndpoint(); if (ep && uid) await sb.from('push_subscriptions').delete().eq('endpoint', ep); } catch {}
+      await sb.auth.signOut(); uid = null;
+    },
     async resetPassword(email) {
       check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#/nouveau-mot-de-passe' }));
     },
@@ -250,6 +255,11 @@ export function createBackend() {
     async documentUrl(path) {
       return check(await sb.storage.from('documents').createSignedUrl(path, 300)).signedUrl;
     },
+
+    // ---------- Notifications push ----------
+    async pushPublicKey() { const { data, error } = await sb.rpc('push_public_key'); return error ? null : data; },
+    async pushRegister(endpoint, p256dh, auth, ua) { return check(await sb.rpc('push_register', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_user_agent: ua })); },
+    async adminInitPush(pub, jwk, url) { return check(await sb.rpc('admin_init_push', { p_public_key: pub, p_private_jwk: jwk, p_function_url: url })); },
 
     // ---------- Administration ----------
     async myAdmin() {

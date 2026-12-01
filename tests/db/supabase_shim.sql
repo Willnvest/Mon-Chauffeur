@@ -41,3 +41,9 @@ end $$;
 -- Comme Supabase : droits par défaut sur public, la sécurité repose sur RLS.
 grant usage on schema public to anon, authenticated, service_role;
 -- Nouveaux projets Supabase : aucun droit automatique sur les tables (la migration 003 les accorde).
+
+-- Émulation de l'extension pg_net (appels HTTP sortants) : les appels sont simplement enregistrés.
+create schema if not exists net;
+create table if not exists net.calls (id bigint generated always as identity, url text, body jsonb, headers jsonb);
+create or replace function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 5000)
+returns bigint language sql as $$ insert into net.calls (url, body, headers) values (url, body, headers) returning id $$;

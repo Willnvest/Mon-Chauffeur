@@ -7,5 +7,6 @@ echo "== 1. Base de données (sécurité, règles métier, facturation)"; tests/
 echo "== 2. Tests unitaires (calculs, formats, QR)";  node --test tests/unit/*.test.mjs 2>&1 | grep -E "^# (pass|fail)" || ok=1
 echo "== 3. QR codes relus par un décodeur indépendant"; python3 tests/tools/qr_check.py | tail -1 || ok=1
 echo "== 4. Documents PDF / Excel relus indépendamment"; node tests/tools/docs_check.mjs >/dev/null && python3 tests/tools/docs_verify.py || ok=1
+echo "== 4b. Notifications push (chiffrement et signature relus indépendamment)"; python3 tests/push/webpush_verify.py | tail -1 || ok=1
 echo "== 5. Interface de bout en bout (navigateur, écran mobile)"; node tests/ui/run.mjs | tail -1 || ok=1
 exit $ok
