@@ -151,6 +151,7 @@ export async function book(ctx) {
       <span class="small bold muted">Passagers</span>
       <div class="counter" id="pax" style="margin:8px 0 14px;flex-wrap:wrap">${Array.from({ length: maxSeats }, (_, i) => h`<button type="button" data-n="${i + 1}" class="${i === 0 ? 'on' : ''}">${i + 1}</button>`)}</div>
       <label class="field"><span>Bagages</span><select class="input" name="luggage">${[0, 1, 2, 3, 4, 5, 6].map((n) => h`<option value="${n}">${n}</option>`)}</select></label>
+      <label class="field"><span>Votre téléphone (obligatoire sur le bon de réservation)</span><input class="input" name="client_phone" type="tel" required minlength="6" maxlength="30" autocomplete="tel" value="${ctx.state.profile.phone || ''}"></label>
       <label class="field" style="margin:0"><span>Informations complémentaires</span><textarea class="input" name="notes" maxlength="1000" placeholder="N° de vol, siège enfant, point de rendez-vous…"></textarea></label></div>
     <div class="card flat small muted">💶 Le prix vous sera confirmé par ${p.first_name} lorsqu'il acceptera la course. Le paiement se fait directement auprès du chauffeur.</div>
     <div style="height:90px"></div>
@@ -171,7 +172,9 @@ export async function book(ctx) {
     if (isNaN(at) || at < new Date(Date.now() - 5 * 60000)) return toast('Choisissez une date et une heure à venir', true);
     busy(f.querySelector('[type=submit]'), async () => {
       const b = await api.createBooking({ driver_id: d.id, pickup_address: v.pickup_address, dropoff_address: v.dropoff_address,
-        pickup_at: at.toISOString(), passengers: pax, luggage: Number(v.luggage || 0), notes: v.notes || null });
+        pickup_at: at.toISOString(), passengers: pax, luggage: Number(v.luggage || 0), notes: v.notes || null, client_phone: v.client_phone });
+      // le numéro saisi est aussi gardé dans le profil pour les prochaines réservations
+      if (!ctx.state.profile.phone && v.client_phone) ctx.state.profile = await api.updateProfile({ phone: v.client_phone }).catch(() => ctx.state.profile);
       toast(`Demande envoyée à ${p.first_name}`);
       go(`/client/trajet/${b.id}`, true);
     });

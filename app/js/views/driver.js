@@ -119,8 +119,9 @@ export async function request(ctx) {
         ${b.notes ? h`<div class="banner info" style="margin-top:12px">${b.notes}</div>` : ''}
         ${b.driver_message ? h`<p class="small muted" style="margin-bottom:0">Votre réponse : ${b.driver_message}</p>` : ''}
       </div>
-      ${c.phone ? h`<div class="btn-row" style="margin-top:12px">
-        <a class="btn ghost small" href="tel:${c.phone}">${icon('phone', 18)} Appeler</a>
+      ${['accepted', 'in_progress', 'completed'].includes(st) ? h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/bon/${b.id}">${icon('doc', 18)} Bon de réservation</a>` : ''}
+      ${(b.client_phone || c.phone) ? h`<div class="btn-row" style="margin-top:12px">
+        <a class="btn ghost small" href="tel:${b.client_phone || c.phone}">${icon('phone', 18)} Appeler</a>
         <a class="btn ghost small" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Message</a></div>`
         : h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Message</a>`}
       <div style="height:150px"></div>

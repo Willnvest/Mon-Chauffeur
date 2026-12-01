@@ -43,7 +43,7 @@ grant execute on function t.as_user(uuid) to anon, authenticated;
 insert into auth.users (id, email, raw_user_meta_data) values
  ('00000000-0000-0000-0000-00000000000d','karim@test.fr','{"role":"driver","first_name":"Karim","last_name":"Benali","phone":"0600000001"}'),
  ('00000000-0000-0000-0000-00000000000e','sophie@test.fr','{"role":"driver","first_name":"Sophie","last_name":"Laurent"}'),
- ('00000000-0000-0000-0000-00000000000a','lea@test.fr','{"role":"client","first_name":"Léa","last_name":"Martin"}'),
+ ('00000000-0000-0000-0000-00000000000a','lea@test.fr','{"role":"client","first_name":"Léa","last_name":"Martin","phone":"0600000002"}'),
  ('00000000-0000-0000-0000-00000000000b','tom@test.fr','{"role":"client","first_name":"Tom","last_name":"Petit"}'),
  ('00000000-0000-0000-0000-00000000000c','pirate@test.fr','{"role":"admin","first_name":"X"}');
 

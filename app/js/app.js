@@ -10,6 +10,7 @@ import * as finance from './views/finance.js';
 import * as planning from './views/planning.js';
 import * as admin from './views/admin.js';
 import * as documents from './views/documents.js';
+import * as slip from './views/slip.js';
 
 const root = document.getElementById('app');
 const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
@@ -34,7 +35,7 @@ const ROUTES = [
   ['/client/trajet/:id', client.trip, 'client'], ['/client/messages', shared.conversations, 'client'],
   ['/client/profil', client.profile, 'client'], ['/client/ajouter', client.addDriver, 'client'],
   ['/client/facture/:id', billing.view, 'client'], ['/client/sauvegarde', shared.backup, 'client'],
-  ['/chauffeur/documents', documents.driverDocuments, 'driver'],
+  ['/chauffeur/documents', documents.driverDocuments, 'driver'], ['/chauffeur/bon/:id', slip.driverSlip, 'driver'],
   // commun
   ['/chat/:client/:driver', shared.chat, 'any'], ['/compte-suspendu', documents.suspended, 'any'],
   // administration (uniquement pour les comptes inscrits comme administrateurs ; chaque écran vérifie sa permission)

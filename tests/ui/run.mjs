@@ -78,6 +78,13 @@ await t('chauffeur : accepter une demande avec un prix', async () => {
   await page.click('#yes'); await page.fill('#price', '35'); await page.click('.sheet #ok'); await page.waitForTimeout(300);
   expect((await has('Confirmée')), 'course non confirmée');
 });
+await t('bon de réservation : 7 mentions affichées et PDF', async () => {
+  await page.click('text=Bon de réservation'); await page.waitForSelector('#slip');
+  for (const m of ['registre VTC', 'SIREN', 'Léa Martin', '0600000002', 'Date et heure de la réservation', 'prise en charge', '12 rue de Rivoli']) expect(await has(m), 'mention absente : ' + m);
+  expect(!(await has('Bon incomplet')), 'bon signalé incomplet');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#pdf')]);
+  expect(readFileSync(await dl.path()).subarray(0, 5).toString() === '%PDF-', 'PDF invalide'); await shot('28-bon'); await page.goBack(); await page.waitForSelector('#start');
+});
 await t('chauffeur : démarrer puis terminer la course', async () => {
   await page.click('#start'); await page.waitForTimeout(300);
   expect((await has('En cours')), 'course non démarrée');
@@ -265,7 +272,7 @@ await t('client : réserver une course', async () => {
   const id = await page.evaluate(() => window.__MOCK_DB__.drivers[0].id);
   await go(`/client/reserver/${id}`); await page.waitForSelector('[name=pickup_address]');
   await page.fill('[name=pickup_address]', '8 rue Oberkampf, Paris'); await page.fill('[name=dropoff_address]', 'Orly Terminal 4');
-  await page.click('#pax [data-n="2"]'); await shot('17-reserver');
+  await page.click('#pax [data-n="2"]'); await page.fill('[name=client_phone]', '0612345678'); await shot('17-reserver');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   expect((await has('En attente')), 'réservation non créée'); await shot('18-trajet');
 });

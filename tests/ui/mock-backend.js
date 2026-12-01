@@ -25,7 +25,7 @@
       { client_id: C2, driver_id: D1, client_favorite: false, driver_favorite: false, driver_note: null, hidden_by_client: false, created_at: iso(now - 9 * 864e5) }],
     availability: [{ id: uuid(), driver_id: D1, starts_at: iso(new Date().setHours(8, 0, 0, 0)), ends_at: iso(new Date().setHours(18, 0, 0, 0)), kind: 'available', note: null }],
     bookings: [
-      { id: uuid(), client_id: C1, driver_id: D1, pickup_address: '12 rue de Rivoli, Paris 4e', dropoff_address: 'Gare de Lyon, Paris 12e', pickup_at: iso(now + 3 * H), passengers: 2, luggage: 2, notes: 'Train de 15h', status: 'pending', price: null, created_at: iso(now - 600e3) },
+      { id: uuid(), client_id: C1, client_name: 'Léa Martin', client_phone: '0600000002', driver_id: D1, pickup_address: '12 rue de Rivoli, Paris 4e', dropoff_address: 'Gare de Lyon, Paris 12e', pickup_at: iso(now + 3 * H), passengers: 2, luggage: 2, notes: 'Train de 15h', status: 'pending', price: null, created_at: iso(now - 600e3) },
       { id: uuid(), client_id: C2, driver_id: D1, pickup_address: 'Gare du Nord', dropoff_address: 'Orly T3', pickup_at: iso(now + 26 * H), passengers: 1, luggage: 1, notes: null, status: 'accepted', price: 48, created_at: iso(now - 864e5) },
       { id: uuid(), client_id: C1, driver_id: D1, pickup_address: 'Bastille', dropoff_address: 'Roissy CDG T2', pickup_at: iso(now - 5 * H), passengers: 1, luggage: 1, notes: null, status: 'completed', price: 55, started_at: iso(now - 5 * H), completed_at: iso(now - 4.2 * H), created_at: iso(now - 2 * 864e5) },
     ],
@@ -120,7 +120,9 @@
     async getBooking(id) { const b = db.bookings.find((x) => x.id === id && (x.client_id === me() || x.driver_id === me())); if (!b) throw new Error('Course introuvable'); return wait(withRefs(b)); },
     async createBooking(b) {
       if (!linked(me(), b.driver_id)) throw new Error('Ce chauffeur ne fait pas partie de vos contacts');
-      const row = { id: uuid(), ...b, client_id: me(), status: 'pending', price: null, created_at: iso(Date.now()) }; db.bookings.push(row); emit('bookings', 'INSERT', row); return clone(row);
+      const pr = prof(me()); const phone = (b.client_phone || pr.phone || '').trim();
+      if (!phone) throw new Error('Indiquez votre numéro de téléphone : il figure obligatoirement sur le bon de réservation');
+      const row = { id: uuid(), ...b, client_id: me(), client_name: `${pr.first_name} ${pr.last_name}`, client_phone: phone, status: 'pending', price: null, created_at: iso(Date.now()) }; db.bookings.push(row); emit('bookings', 'INSERT', row); return clone(row);
     },
     async updateBooking(id, p) {
       const b = db.bookings.find((x) => x.id === id); const old = clone(b);
