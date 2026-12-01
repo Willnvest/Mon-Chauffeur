@@ -1,6 +1,7 @@
 // Accès aux données — implémentation Supabase.
 // Toute l'application passe par ce fichier : il peut être remplacé (tests) sans toucher aux écrans.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+// Bibliothèque Supabase servie par l'application elle-même (vendor/supabase.js, ajoutée à la publication) :
+// aucune dépendance à un CDN tiers au moment de l'utilisation.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const PROFILE_PUBLIC = 'id, first_name, last_name, phone, email, avatar_url, created_at';
@@ -26,7 +27,8 @@ export function translateError(msg) {
 }
 
 export function createBackend() {
-  const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  if (!window.supabase?.createClient) throw new Error('Bibliothèque Supabase indisponible');
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
   let uid = null;
@@ -204,15 +206,132 @@ export function createBackend() {
 
     // ---------- Sauvegarde ----------
     async exportAll() {
-      const tables = ['profiles', 'drivers', 'driver_private', 'contacts', 'availability', 'bookings', 'messages',
-        'expenses', 'revenues', 'invoices', 'invoice_lines', 'invoice_events'];
-      const out = { exported_at: new Date().toISOString(), user_id: me(), tables: {} };
-      for (const t of tables) {
-        const { data, error } = await sb.from(t).select('*').limit(10000);
+      // Chaque table est filtrée sur l'utilisateur : un administrateur n'exporte que SES données.
+      const u = me();
+      const filters = {
+        profiles: `id.eq.${u}`, drivers: `id.eq.${u}`, driver_private: `id.eq.${u}`,
+        contacts: `client_id.eq.${u},driver_id.eq.${u}`, availability: `driver_id.eq.${u}`,
+        bookings: `client_id.eq.${u},driver_id.eq.${u}`, messages: `client_id.eq.${u},driver_id.eq.${u}`,
+        expenses: `driver_id.eq.${u}`, revenues: `driver_id.eq.${u}`,
+        invoices: `driver_id.eq.${u},client_profile_id.eq.${u}`, driver_documents: `driver_id.eq.${u}`,
+        entitlements: `user_id.eq.${u}`,
+      };
+      const out = { exported_at: new Date().toISOString(), user_id: u, tables: {} };
+      for (const [t, f] of Object.entries(filters)) {
+        const { data, error } = await sb.from(t).select('*').or(f).limit(10000);
         out.tables[t] = error ? { error: error.message } : data;
+      }
+      const ids = (out.tables.invoices || []).map?.((i) => i.id) || [];
+      if (ids.length) {
+        out.tables.invoice_lines = check(await sb.from('invoice_lines').select('*').in('invoice_id', ids));
+        out.tables.invoice_events = (await sb.from('invoice_events').select('*').in('invoice_id', ids)).data || [];
       }
       return out;
     },
+
+    // ---------- Documents professionnels (chauffeur) ----------
+    async listMyDocuments() {
+      return check(await sb.from('driver_documents').select('*').eq('driver_id', me()).order('created_at', { ascending: false }));
+    },
+    async uploadDocument(file, kind, expiresOn) {
+      const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'pdf';
+      const path = `${me()}/${kind}-${Date.now()}.${ext}`;
+      check(await sb.storage.from('documents').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
+      try {
+        return check(await sb.from('driver_documents').insert({
+          driver_id: me(), kind, file_path: path, file_name: file.name.slice(0, 200), expires_on: expiresOn || null,
+        }).select().single());
+      } catch (e) { await sb.storage.from('documents').remove([path]); throw e; }
+    },
+    async removeDocument(doc) {
+      check(await sb.from('driver_documents').delete().eq('id', doc.id));
+      await sb.storage.from('documents').remove([doc.file_path]);
+    },
+    async documentUrl(path) {
+      return check(await sb.storage.from('documents').createSignedUrl(path, 300)).signedUrl;
+    },
+
+    // ---------- Administration ----------
+    async myAdmin() {
+      const { data, error } = await sb.rpc('my_admin');
+      return error ? null : data; // avant l'installation de la migration 004 : pas d'administration
+    },
+    async adminStats() { return check(await sb.rpc('admin_stats')); },
+    async adminListProfiles({ search = '', role = '', suspended = false, limit = 100 } = {}) {
+      let q = sb.from('profiles').select('id, role, first_name, last_name, email, phone, created_at, suspended_at, suspended_reason')
+        .order('created_at', { ascending: false }).limit(limit);
+      if (role) q = q.eq('role', role);
+      if (suspended) q = q.not('suspended_at', 'is', null);
+      const s = search.trim().replace(/[%,()]/g, ' ');
+      if (s) q = q.or(`first_name.ilike.%${s}%,last_name.ilike.%${s}%,email.ilike.%${s}%,phone.ilike.%${s}%`);
+      return check(await q);
+    },
+    async adminGetAccount(id) {
+      const profile = check(await sb.from('profiles').select('*').eq('id', id).single());
+      const out = { profile, driver: null, legal: null, documents: [], entitlements: [], bookings: 0, overrides: [] };
+      if (profile.role === 'driver') {
+        out.driver = (await sb.from('drivers').select('*').eq('id', id).maybeSingle()).data;
+        out.legal = (await sb.from('driver_private').select('*').eq('id', id).maybeSingle()).data;
+        out.documents = (await sb.from('driver_documents').select('*').eq('driver_id', id).order('created_at', { ascending: false })).data || [];
+      }
+      out.entitlements = (await sb.from('entitlements').select('*').eq('user_id', id).order('created_at', { ascending: false })).data || [];
+      out.overrides = (await sb.from('billing_overrides').select('*').eq('user_id', id)).data || [];
+      const { count } = await sb.from('bookings').select('id', { count: 'exact', head: true }).or(`client_id.eq.${id},driver_id.eq.${id}`);
+      out.bookings = count || 0;
+      return out;
+    },
+    async adminSetSuspended(userId, suspend, reason) {
+      check(await sb.rpc('admin_set_suspended', { p_user: userId, p_suspend: suspend, p_reason: reason || null }));
+    },
+    async adminListDocuments(status = 'pending') {
+      let q = sb.from('driver_documents').select('*, driver:drivers!driver_documents_driver_id_fkey(id, profile:profiles!drivers_id_fkey(first_name, last_name, email))')
+        .order('created_at', { ascending: true }).limit(200);
+      if (status) q = q.eq('status', status);
+      return check(await q);
+    },
+    async adminReviewDocument(id, approve, reason) {
+      check(await sb.rpc('admin_review_document', { p_doc: id, p_approve: approve, p_reason: reason || null }));
+    },
+    async adminListAdmins() {
+      return check(await sb.from('admins').select('*, profile:profiles!admins_user_id_fkey(first_name, last_name, email)').order('created_at'));
+    },
+    async adminUpsert(email, permissions) { return check(await sb.rpc('admin_upsert', { p_email: email, p_permissions: permissions })); },
+    async adminRemove(userId) { check(await sb.rpc('admin_remove', { p_user: userId })); },
+    async adminAudit({ before = null, limit = 50, type = '' } = {}) {
+      let q = sb.from('audit_log').select('*').order('id', { ascending: false }).limit(limit);
+      if (before) q = q.lt('id', before);
+      if (type) q = q.eq('target_type', type);
+      return check(await q);
+    },
+    async listServices() { return check(await sb.from('platform_services').select('*').order('position')); },
+    async updateService(key, patch) { return check(await sb.from('platform_services').update(patch).eq('key', key).select().single()); },
+    async listPlans() { return check(await sb.from('plans').select('*').order('position')); },
+    async updatePlan(key, patch) { return check(await sb.from('plans').update(patch).eq('key', key).select().single()); },
+    async listPlanServices() { return check(await sb.from('plan_services').select('*')); },
+    async setPlanService(plan, service, on) {
+      if (on) check(await sb.from('plan_services').upsert({ plan_key: plan, service_key: service }));
+      else check(await sb.from('plan_services').delete().eq('plan_key', plan).eq('service_key', service));
+    },
+    async listPromotions() { return check(await sb.from('promotions').select('*').order('created_at', { ascending: false })); },
+    async savePromotion(row) {
+      const { id, ...rest } = row;
+      if (id) return check(await sb.from('promotions').update(rest).eq('id', id).select().single());
+      return check(await sb.from('promotions').insert(rest).select().single());
+    },
+    async adminGrant(userIds, plan, days, source, note) {
+      return check(await sb.rpc('admin_grant', { p_users: userIds, p_plan: plan, p_days: days || null, p_source: source, p_note: note || null }));
+    },
+    async adminRevokeEntitlement(id) { check(await sb.rpc('admin_revoke_entitlement', { p_id: id })); },
+    async adminListEntitlements() {
+      return check(await sb.from('entitlements').select('*, profile:profiles!entitlements_user_id_fkey(first_name, last_name, email)')
+        .order('created_at', { ascending: false }).limit(200));
+    },
+    async setBillingOverride(userId, service, billingEnabled, note) {
+      if (billingEnabled === null) check(await sb.from('billing_overrides').delete().eq('user_id', userId).eq('service_key', service));
+      else check(await sb.from('billing_overrides').upsert({ user_id: userId, service_key: service, billing_enabled: billingEnabled, note: note || null }));
+    },
+    async listSettings() { return check(await sb.from('platform_settings').select('*').order('key')); },
+    async saveSetting(key, value) { return check(await sb.from('platform_settings').upsert({ key, value }).select().single()); },
     get uid() { return uid; },
   };
   return api;

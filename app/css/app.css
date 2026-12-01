@@ -196,3 +196,8 @@ textarea.input { min-height: 90px; resize: vertical; }
 /* Réponses rapides de la messagerie */
 #quick .chip { flex: none; white-space: nowrap; box-shadow: var(--shadow); background: #fff; }
 .bubble.pending { opacity: .65; }
+
+/* Administration et documents */
+.banner.danger { background: var(--red-soft); color: var(--red); border-radius: 14px; padding: 12px 14px; font-size: 14px; }
+details.item > summary { list-style: none; }
+details.item > summary::-webkit-details-marker { display: none; }

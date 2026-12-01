@@ -258,6 +258,7 @@ export async function profile(ctx) {
     <div class="section-title">Réglages</div>
     <div class="list"><button class="item" id="notif">🔔 <div class="grow"><b>Activer les notifications</b></div></button>
       <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Exporter mes données</b></div></a>
+      ${state.admin ? h`<a class="item chev" href="#/admin">🛡️ <div class="grow"><b>Administration</b></div></a>` : ''}
       <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité</b></div></a>
       <button class="item" id="out">⏻ <div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>

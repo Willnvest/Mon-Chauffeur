@@ -34,6 +34,14 @@
     revenues: [{ id: uuid(), driver_id: D1, earned_on: day(now), source: 'Uber', amount_ttc: 120, rides_count: 6, hours: 4, label: null }],
     invoices: [], invoice_lines: [], invoice_events: [], counters: {},
     status_log: [{ driver_id: D1, status: 'online', changed_at: iso(now - 2 * H) }],
+    admins: [{ user_id: D1, is_owner: true, permissions: [], created_at: iso(now - 400 * 864e5) }],
+    audit: [], documents: [],
+    services: [['qr_card', 'QR code et carte de visite', false], ['bookings', 'Réservations', false], ['invoices', 'Facturation', false], ['quotes', 'Devis', false], ['safety', 'Sécurité réciproque', true]]
+      .map(([key, name, is_safety], i) => ({ key, name, description: '', enabled: true, billing_enabled: false, is_safety, position: i })),
+    plans: [{ key: 'activation', name: 'Frais d\'activation', kind: 'one_time', price_once_cents: 2990, billing_enabled: true, active: true, position: 1 },
+      { key: 'pro', name: 'PRO', kind: 'subscription', price_month_cents: 990, price_year_cents: 9900, billing_enabled: true, active: true, position: 2 },
+      { key: 'premium', name: 'PREMIUM', kind: 'subscription', price_month_cents: 1990, price_year_cents: 19900, billing_enabled: true, active: true, position: 3 }],
+    plan_services: [], promotions: [], entitlements: [], overrides: [], settings: [{ key: 'trial_days', value: 14 }, { key: 'support_email', value: '' }],
   };
   window.__MOCK_DB__ = db;
 
@@ -183,6 +191,80 @@
       return cn.id;
     },
     subscribe(name, table, filter, cb) { const s = { table, cb }; subs.push(s); return () => subs.splice(subs.indexOf(s), 1); },
+    // ---- documents
+    async listMyDocuments() { return clone(db.documents.filter((d) => d.driver_id === me()).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))); },
+    async uploadDocument(file, kind, expiresOn) {
+      const d = { id: uuid(), driver_id: me(), kind, file_path: `${me()}/${kind}-${Date.now()}.pdf`, file_name: file.name, expires_on: expiresOn, status: 'pending', created_at: iso(Date.now()) };
+      db.documents.push(d); return clone(d);
+    },
+    async removeDocument(doc) { db.documents = db.documents.filter((d) => !(d.id === doc.id && d.status !== 'approved')); },
+    async documentUrl() { return 'data:text/plain,document'; },
+    // ---- administration
+    async myAdmin() { const a = db.admins.find((x) => x.user_id === uid); return a ? { is_owner: a.is_owner, permissions: a.is_owner ? ['accounts', 'documents', 'incidents', 'services', 'pricing', 'admins', 'stats', 'settings', 'audit'] : a.permissions } : null; },
+    async adminStats() {
+      return { chauffeurs: db.profiles.filter((p) => p.role === 'driver').length, clients: db.profiles.filter((p) => p.role === 'client').length,
+        comptes_suspendus: db.profiles.filter((p) => p.suspended_at).length, nouveaux_7j: 1, chauffeurs_en_ligne: db.drivers.filter((d) => d.status !== 'offline').length,
+        reservations_total: db.bookings.length, reservations_30j: db.bookings.length, courses_terminees_30j: db.bookings.filter((b) => b.status === 'completed').length,
+        liens_client_chauffeur: db.contacts.length, documents_a_verifier: db.documents.filter((d) => d.status === 'pending').length };
+    },
+    async adminListProfiles({ search = '', role = '', suspended = false } = {}) {
+      return clone(db.profiles.filter((p) => (!role || p.role === role) && (!suspended || p.suspended_at)
+        && (!search || `${p.first_name} ${p.last_name} ${p.email}`.toLowerCase().includes(search.toLowerCase()))));
+    },
+    async adminGetAccount(id) {
+      const profile = prof(id);
+      return { profile, driver: clone(db.drivers.find((d) => d.id === id) || null), legal: clone(db.driver_private.find((d) => d.id === id) || null),
+        documents: clone(db.documents.filter((d) => d.driver_id === id)), entitlements: clone(db.entitlements.filter((e) => e.user_id === id)),
+        overrides: clone(db.overrides.filter((o) => o.user_id === id)), bookings: db.bookings.filter((b) => b.client_id === id || b.driver_id === id).length };
+    },
+    async adminSetSuspended(userId, suspend, reason) {
+      if (userId === uid) throw new Error('Vous ne pouvez pas suspendre votre propre compte');
+      const p = db.profiles.find((x) => x.id === userId);
+      p.suspended_at = suspend ? iso(Date.now()) : null; p.suspended_reason = suspend ? reason : null;
+      db.audit.push({ id: db.audit.length + 1, at: iso(Date.now()), actor_id: uid, action: suspend ? 'compte_suspendu' : 'compte_reactive', target_type: 'profile', target_id: userId, details: { motif: reason } });
+    },
+    async adminListDocuments(status) { return clone(db.documents.filter((d) => !status || d.status === status).map((d) => ({ ...d, driver: { id: d.driver_id, profile: prof(d.driver_id) } }))); },
+    async adminReviewDocument(id, approve, reason) {
+      const d = db.documents.find((x) => x.id === id); d.status = approve ? 'approved' : 'rejected'; d.reject_reason = approve ? null : reason;
+      db.audit.push({ id: db.audit.length + 1, at: iso(Date.now()), actor_id: uid, action: approve ? 'document_valide' : 'document_refuse', target_type: 'driver_document', target_id: id, details: {} });
+    },
+    async adminListAdmins() { return clone(db.admins.map((a) => ({ ...a, profile: prof(a.user_id) }))); },
+    async adminUpsert(email, permissions) {
+      const p = db.profiles.find((x) => x.email === email); if (!p) throw new Error('Aucun compte avec cet e-mail');
+      const a = db.admins.find((x) => x.user_id === p.id); if (a) a.permissions = permissions; else db.admins.push({ user_id: p.id, is_owner: false, permissions, created_at: iso(Date.now()) });
+      return p.id;
+    },
+    async adminRemove(userId) { db.admins = db.admins.filter((a) => a.user_id !== userId || a.is_owner); },
+    async adminAudit({ before = null, type = '' } = {}) { return clone(db.audit.filter((r) => (!before || r.id < before) && (!type || r.target_type === type)).sort((a, b) => b.id - a.id)); },
+    async listServices() { return clone(db.services); },
+    async updateService(key, patch) {
+      const sv = db.services.find((x) => x.key === key);
+      if (sv.is_safety && patch.billing_enabled) throw new Error('Les services de sécurité restent gratuits');
+      db.audit.push({ id: db.audit.length + 1, at: iso(Date.now()), actor_id: uid, action: 'update', target_type: 'platform_services', target_id: key, details: { avant: clone(sv), apres: { ...sv, ...patch } } });
+      Object.assign(sv, patch); return clone(sv);
+    },
+    async listPlans() { return clone(db.plans); },
+    async updatePlan(key, patch) {
+      const pl = db.plans.find((x) => x.key === key);
+      db.audit.push({ id: db.audit.length + 1, at: iso(Date.now()), actor_id: uid, action: 'update', target_type: 'plans', target_id: key, details: { avant: clone(pl), apres: { ...pl, ...patch } } });
+      Object.assign(pl, patch); return clone(pl);
+    },
+    async listPlanServices() { return clone(db.plan_services); },
+    async setPlanService(plan, service, on) { db.plan_services = db.plan_services.filter((x) => !(x.plan_key === plan && x.service_key === service)); if (on) db.plan_services.push({ plan_key: plan, service_key: service }); },
+    async listPromotions() { return clone(db.promotions); },
+    async savePromotion(row) { const { id, ...rest } = row; if (id) Object.assign(db.promotions.find((p) => p.id === id), rest); else db.promotions.push({ id: uuid(), uses: 0, created_at: iso(Date.now()), ...rest }); },
+    async adminGrant(userIds, plan, days, source, note) {
+      userIds.forEach((u) => db.entitlements.push({ id: uuid(), user_id: u, plan_key: plan, source, starts_at: iso(Date.now()), ends_at: days ? iso(Date.now() + days * 864e5) : null, note, revoked_at: null, created_at: iso(Date.now()) }));
+      return userIds.length;
+    },
+    async adminRevokeEntitlement(id) { db.entitlements.find((e) => e.id === id).revoked_at = iso(Date.now()); },
+    async adminListEntitlements() { return clone(db.entitlements.map((e) => ({ ...e, profile: prof(e.user_id) }))); },
+    async setBillingOverride(userId, service, billing) {
+      db.overrides = db.overrides.filter((o) => !(o.user_id === userId && o.service_key === service));
+      if (billing !== null) db.overrides.push({ user_id: userId, service_key: service, billing_enabled: billing });
+    },
+    async listSettings() { return clone(db.settings); },
+    async saveSetting(key, value) { const x = db.settings.find((s) => s.key === key); if (x) x.value = value; else db.settings.push({ key, value }); },
     async exportAll() { return { exported_at: iso(Date.now()), user_id: me(), tables: clone(db) }; },
   });
 })();

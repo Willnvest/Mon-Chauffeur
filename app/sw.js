@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
 // version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
 // Les données (Supabase) ne sont jamais mises en cache ici.
-const VERSION = 'v1.0.2';
+const VERSION = 'v1.1.0';
 const CACHE = 'mon-chauffeur-' + VERSION;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -10,9 +10,9 @@ const SHELL = [
   'js/lib/format.js', 'js/lib/finance.js', 'js/lib/invoice.js', 'js/lib/qr.js', 'js/lib/pdf.js', 'js/lib/xlsx.js',
   'js/views/auth.js', 'js/views/client.js', 'js/views/driver.js', 'js/views/shared.js',
   'js/views/billing.js', 'js/views/finance.js', 'js/views/planning.js',
+  'js/views/admin.js', 'js/views/documents.js', 'vendor/supabase.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
-const CDN = 'https://cdn.jsdelivr.net/';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -28,14 +28,6 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Bibliothèque Supabase (CDN, version figée par l'URL) : cache d'abord
-  if (req.url.startsWith(CDN)) {
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-      return res;
-    })));
-    return;
-  }
   if (url.origin !== location.origin) return; // API Supabase : toujours en direct
   e.respondWith(fetch(req).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }

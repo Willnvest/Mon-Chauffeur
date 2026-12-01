@@ -8,9 +8,11 @@ import * as shared from './views/shared.js';
 import * as billing from './views/billing.js';
 import * as finance from './views/finance.js';
 import * as planning from './views/planning.js';
+import * as admin from './views/admin.js';
+import * as documents from './views/documents.js';
 
 const root = document.getElementById('app');
-const state = { api: null, session: null, profile: null, driver: null, badges: {}, unsub: [] };
+const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
 
 const ROUTES = [
   // public
@@ -32,8 +34,14 @@ const ROUTES = [
   ['/client/trajet/:id', client.trip, 'client'], ['/client/messages', shared.conversations, 'client'],
   ['/client/profil', client.profile, 'client'], ['/client/ajouter', client.addDriver, 'client'],
   ['/client/facture/:id', billing.view, 'client'], ['/client/sauvegarde', shared.backup, 'client'],
+  ['/chauffeur/documents', documents.driverDocuments, 'driver'],
   // commun
-  ['/chat/:client/:driver', shared.chat, 'any'],
+  ['/chat/:client/:driver', shared.chat, 'any'], ['/compte-suspendu', documents.suspended, 'any'],
+  // administration (uniquement pour les comptes inscrits comme administrateurs ; chaque écran vérifie sa permission)
+  ['/admin', admin.home, 'admin'], ['/admin/comptes', admin.accounts, 'admin'], ['/admin/compte/:id', admin.account, 'admin'],
+  ['/admin/documents', admin.documents, 'admin'], ['/admin/services', admin.services, 'admin'],
+  ['/admin/tarifs', admin.pricing, 'admin'], ['/admin/admins', admin.admins, 'admin'],
+  ['/admin/journal', admin.journal, 'admin'], ['/admin/parametres', admin.settings, 'admin'],
 ];
 
 function match(path) {
@@ -65,7 +73,9 @@ async function render() {
     sessionStorage.setItem('afterLogin', location.hash.slice(1));
     return go('/connexion', true);
   }
-  if (m.guard && m.guard !== 'any' && m.guard !== state.profile.role) return go(home(), true);
+  if (m.guard && state.profile.suspended_at && path !== '/compte-suspendu') return go('/compte-suspendu', true);
+  if (m.guard === 'admin' && !state.admin) return go(home(), true);
+  if (m.guard && !['any', 'admin'].includes(m.guard) && m.guard !== state.profile.role) return go(home(), true);
   if (!m.guard && state.profile && ['/', '/connexion', '/inscription'].includes(path)) return go(home(), true);
 
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
@@ -86,18 +96,21 @@ async function render() {
     else if (typeof c === 'function') c();
   } catch (err) {
     console.error(err);
-    if (seq === renderSeq) mount(view, `<div class="screen no-tabs"><div class="card"><h2>Oups</h2><p class="muted">${String(err.message || err).replace(/</g, '&lt;')}</p><button class="btn" onclick="location.reload()">Réessayer</button></div></div>`);
+    if (seq === renderSeq) mount(view, `<div class="screen no-tabs"><div class="card"><h2>Oups</h2><p class="muted">${String(err.message || err).replace(/</g, '&lt;')}</p><button class="btn" data-reload>Réessayer</button></div></div>`);
   }
 }
 
-// Bouton « retour »
+// Bouton « retour » et bouton « Réessayer » (pas de code dans le HTML : politique de sécurité CSP)
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-reload]')) { location.reload(); return; }
   if (e.target.closest('[data-back]')) { e.preventDefault(); history.length > 1 ? history.back() : go(home()); }
 });
 
 async function reloadProfile() {
   state.profile = await state.api.getMyProfile();
+  if (state.profile.suspended_at) { state.driver = null; state.admin = null; return; }
   state.driver = state.profile.role === 'driver' ? await state.api.getMyDriver() : null;
+  state.admin = await state.api.myAdmin().catch(() => null);
 }
 
 async function refreshBadges() {
@@ -164,6 +177,7 @@ function startRealtime() {
 
 async function afterLogin() {
   await reloadProfile();
+  if (state.profile.suspended_at) return; // aucune donnée chargée pour un compte suspendu
   // QR code scanné avant la création du compte : on ajoute le chauffeur automatiquement
   const pending = localStorage.getItem('pendingDriverCode');
   if (pending && state.profile.role === 'client') {
@@ -182,7 +196,7 @@ async function boot() {
   try {
     state.api = await (window.__VTC_BACKEND__ ? window.__VTC_BACKEND__() : createBackend());
   } catch (e) {
-    mount(root, `<div class="screen no-tabs"><div class="card"><h2>Connexion impossible</h2><p class="muted">Vérifiez votre connexion Internet puis réessayez.</p><button class="btn" onclick="location.reload()">Réessayer</button></div></div>`);
+    mount(root, `<div class="screen no-tabs"><div class="card"><h2>Connexion impossible</h2><p class="muted">Vérifiez votre connexion Internet puis réessayez.</p><button class="btn" data-reload>Réessayer</button></div></div>`);
     return;
   }
   let loginPromise = null;
@@ -206,7 +220,7 @@ async function boot() {
       }
     } else if (event === 'SIGNED_OUT') {
       loginPromise = null;
-      state.profile = null; state.driver = null; state.unsub.forEach((u) => u()); state.unsub = [];
+      state.profile = null; state.driver = null; state.admin = null; state.unsub.forEach((u) => u()); state.unsub = [];
       go('/', true);
     } else if (event === 'PASSWORD_RECOVERY') {
       go('/nouveau-mot-de-passe', true);

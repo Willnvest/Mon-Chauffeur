@@ -15,6 +15,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
+  if (p === '/vendor/supabase.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.supabase = { createClient() { throw new Error("réseau désactivé en test"); } };'); }
   try { const f = join(ROOT, p); statSync(f); res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); res.end(readFileSync(f)); }
   catch { res.writeHead(404); res.end(); }
 }).listen(8765);
@@ -34,7 +35,9 @@ const has = async (s) => (await text()).includes(s.toLowerCase());
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris', acceptDownloads: true, hasTouch: true });
-await ctx.route('https://cdn.jsdelivr.net/**', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export function createClient(){ throw new Error("réseau désactivé en test"); }' }));
+// Toute requête vers un domaine extérieur est bloquée : l'application ne doit dépendre d'aucun CDN.
+const external = [];
+await ctx.route(/^https?:\/\/(?!localhost)/, (r) => { external.push(r.request().url()); r.abort(); });
 await ctx.addInitScript({ content: readFileSync(new URL('./mock-backend.js', import.meta.url), 'utf8') });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -162,6 +165,72 @@ await t('sauvegarde : téléchargement JSON', async () => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl')]);
   expect(JSON.parse(readFileSync(await dl.path(), 'utf8')).tables, 'sauvegarde vide');
 });
+await t('documents : envoi d\'une carte VTC', async () => {
+  await go('/chauffeur/documents'); await page.waitForSelector('text=Mes documents');
+  await page.click('[data-up=carte_vtc]');
+  await page.setInputFiles('.sheet input[type=file]', { name: 'carte.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await page.click('.sheet button[type=submit]'); await page.waitForTimeout(300);
+  expect(await has('En cours de vérification'), 'document non envoyé'); await shot('21-documents');
+});
+await t('documents : fichier non accepté refusé', async () => {
+  await page.click('[data-up=permis]');
+  await page.setInputFiles('.sheet input[type=file]', { name: 'virus.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') });
+  await page.click('.sheet button[type=submit]'); await page.waitForTimeout(200);
+  expect((await toastText()).includes('Format'), 'format accepté'); await page.keyboard.press('Escape');
+  await page.locator('.modal-back').click({ position: { x: 5, y: 5 } }).catch(() => {});
+});
+await t('admin : entrée « Administration » visible pour l\'administrateur', async () => {
+  await go('/chauffeur/plus'); expect(await has('Administration'), 'entrée absente');
+  await page.click('a[href="#/admin"]'); await page.waitForSelector('text=Gestion');
+  expect(await has('Documents à vérifier'), 'statistiques absentes'); await shot('22-admin');
+});
+await t('admin : rechercher et suspendre un compte avec motif', async () => {
+  await go('/admin/comptes'); await page.fill('[name=q]', 'léa'); await page.click('#sf button'); await page.waitForTimeout(250);
+  await page.click('a.item[href^="#/admin/compte/"]'); await page.waitForSelector('#susp');
+  await page.click('#susp'); await page.fill('.sheet [name=reason]', 'Test de suspension'); await page.click('.sheet button[type=submit]'); await page.waitForTimeout(300);
+  expect(await has('Compte suspendu le'), 'suspension non affichée'); await shot('23-admin-compte');
+});
+await t('admin : valider un document', async () => {
+  await go('/admin/documents'); await page.waitForSelector('[data-ok]'); await page.click('[data-ok]'); await page.waitForTimeout(300);
+  expect(await has('Aucun document en attente'), 'document non validé');
+});
+await t('admin : désactiver un service', async () => {
+  await go('/admin/services'); await page.click('[data-en=quotes]'); await page.waitForTimeout(250);
+  expect(await page.evaluate(() => window.__MOCK_DB__.services.find((s) => s.key === 'quotes').enabled) === false, 'service toujours actif');
+});
+await t('tarifs : modifier le prix PRO et garder l\'historique', async () => {
+  await go('/admin/tarifs'); await page.fill('[data-plan=pro] [name=price_month]', '12.90'); await page.click('[data-plan=pro] button[type=submit]'); await page.waitForTimeout(250);
+  expect(await page.evaluate(() => window.__MOCK_DB__.plans.find((p) => p.key === 'pro').price_month_cents) === 1290, 'prix non enregistré'); await shot('24-tarifs');
+});
+await t('tarifs : facturation indépendante, sécurité toujours gratuite', async () => {
+  await page.click('[data-t=facturation]'); await page.waitForTimeout(200);
+  await page.click('[data-bill=invoices]'); await page.waitForTimeout(250);
+  const db = await page.evaluate(() => window.__MOCK_DB__.services);
+  expect(db.find((x) => x.key === 'invoices').billing_enabled && db.find((x) => x.key === 'invoices').enabled, 'facturation/disponibilité liées');
+  expect(await page.locator('[data-bill=safety]').count() === 0, 'sécurité facturable');
+});
+await t('tarifs : créer une promotion datée', async () => {
+  await page.click('[data-t=promos]'); await page.click('#newPromo');
+  await page.fill('.sheet [name=name]', 'Lancement'); await page.fill('.sheet [name=code]', 'LANCEMENT'); await page.fill('.sheet [name=value]', '30');
+  await page.click('.sheet button[type=submit]'); await page.waitForTimeout(250);
+  expect(await has('LANCEMENT'), 'promotion absente');
+});
+await t('gratuités : offrir 60 jours PREMIUM à des chauffeurs choisis', async () => {
+  await page.click('[data-t=gratuites]'); await page.click('#bulk'); await page.waitForSelector('.sheet #next');
+  await page.check('.sheet input[type=checkbox] >> nth=0'); await page.click('.sheet #next');
+  await page.waitForSelector('.sheet [name=days]'); await page.click('.sheet button[type=submit]'); await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__MOCK_DB__.entitlements.length) === 1, 'gratuité non créée');
+  expect(await has('PREMIUM'), 'gratuité non listée');
+});
+await t('admins : ajouter un administrateur secondaire avec permissions', async () => {
+  await go('/admin/admins'); await page.click('#add'); await page.fill('.sheet [name=email]', 'lea@test.fr');
+  await page.check('.sheet input[value=documents]'); await page.click('.sheet button[type=submit]'); await page.waitForTimeout(300);
+  expect(await has('Léa'), 'admin absent'); await shot('25-admins');
+});
+await t('journal : actions sensibles tracées', async () => {
+  await go('/admin/journal'); await page.waitForTimeout(250);
+  expect(await has('Compte suspendu') && await has('Document validé'), 'journal incomplet'); await shot('26-journal');
+});
 await t('chauffeur : accès espace client interdit', async () => {
   await go('/client/chauffeurs'); await page.waitForTimeout(250);
   expect(page.url().includes('/chauffeur/accueil'), 'redirection absente');
@@ -171,6 +240,12 @@ await t('déconnexion', async () => {
   expect((await has('Je suis client')), 'pas revenu à l\'accueil');
 });
 
+await t('compte suspendu : écran dédié et aucun accès', async () => {
+  await go('/connexion'); await page.fill('[name=email]', 'lea@test.fr'); await page.fill('[name=password]', 'motdepasse'); await page.click('button[type=submit]');
+  await page.waitForSelector('text=Compte suspendu'); expect(await has('Test de suspension'), 'motif absent');
+  await go('/client/chauffeurs'); await page.waitForTimeout(200); expect(page.url().includes('/compte-suspendu'), 'accès non bloqué'); await shot('27-suspendu');
+  await page.click('#out'); await page.waitForTimeout(300);
+});
 // ---------------- Client : parcours QR code
 await t('QR code scanné sans compte : carte du chauffeur', async () => {
   await go('/d/karim01'); await page.waitForSelector('text=Karim B.'); await shot('14-carte-publique');
@@ -218,6 +293,11 @@ await t('client : pages chauffeur interdites', async () => {
   await go('/chauffeur/factures'); await page.waitForTimeout(250); expect(page.url().includes('/client/chauffeurs'), 'accès non bloqué');
 });
 
+await t('client : aucun accès à l\'administration', async () => {
+  await go('/client/profil'); await page.waitForTimeout(200); expect(!(await has('Administration')), 'entrée admin visible');
+  await go('/admin/tarifs'); await page.waitForTimeout(200); expect(!page.url().includes('/admin'), 'tarifs accessibles');
+});
+await t('aucune requête vers un service extérieur (CDN)', async () => { expect(!external.length, external.slice(0, 3).join(' | ')); });
 await t('aucune erreur JavaScript', async () => { expect(!errors.length, errors.slice(0, 3).join(' | ')); });
 
 await browser.close(); server.close();

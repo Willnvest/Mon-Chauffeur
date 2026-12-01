@@ -288,7 +288,9 @@ export async function more({ root, state, api }) {
       ${item('#/chauffeur/factures', 'doc', 'Factures & avoirs')}
       ${item('#/chauffeur/courses', 'route', 'Historique des courses')}</div>
     <div class="section-title">Compte</div>
+    ${state.admin ? h`<div class="section-title">Plateforme</div><div class="list">${item('#/admin', 'shield', 'Administration', state.admin.is_owner ? 'Administrateur principal' : 'Administrateur')}</div>` : ''}
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
+      ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
       ${item('#/chauffeur/sauvegarde', 'download', 'Sauvegarde de mes données')}
       <button class="item" id="notif"><span class="avatar tone-2" style="width:38px;height:38px">🔔</span><div class="grow"><b>Notifications</b>
         <div class="small muted">${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>

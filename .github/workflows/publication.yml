@@ -17,6 +17,16 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v5
+      - name: Bibliothèque Supabase (version figée, servie par l'application)
+        run: |
+          set -e
+          cd /tmp && npm pack "@supabase/supabase-js@^2.49" --silent
+          tar -xzf supabase-supabase-js-*.tgz
+          echo "Version : $(node -p "require('./package/package.json').version")"
+          UMD=$(ls package/dist/umd/supabase.js 2>/dev/null || find package/dist -path '*umd*' -name 'supabase*.js' | head -1)
+          test -s "$UMD"
+          cp "$UMD" "$GITHUB_WORKSPACE/app/vendor/supabase.js"
+          grep -q "createClient" "$GITHUB_WORKSPACE/app/vendor/supabase.js"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with: { path: app }
