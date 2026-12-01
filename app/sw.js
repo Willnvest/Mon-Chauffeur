@@ -1,4 +1,4 @@
-// Service worker : l'interface fonctionne hors connexion et se met à jour toute seule.
+// Service worker (v1.0.2) : l'interface fonctionne hors connexion et se met à jour toute seule.
 // Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
 // version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
 // Les données (Supabase) ne sont jamais mises en cache ici.
