@@ -93,11 +93,11 @@ export function createBackend() {
     async addDriverByCode(code) { return check(await sb.rpc('add_driver_by_code', { p_code: code })); },
     async listMyDrivers() {
       return check(await sb.from('contacts')
-        .select(`client_favorite, hidden_by_client, created_at, driver:drivers(${DRIVER_PUBLIC}, profile:profiles(${PROFILE_PUBLIC}))`)
+        .select(`client_favorite, hidden_by_client, created_at, driver:drivers!contacts_driver_id_fkey(${DRIVER_PUBLIC}, profile:profiles!drivers_id_fkey(${PROFILE_PUBLIC}))`)
         .eq('client_id', me()).eq('hidden_by_client', false));
     },
     async getDriver(driverId) {
-      return check(await sb.from('drivers').select(`${DRIVER_PUBLIC}, profile:profiles(${PROFILE_PUBLIC})`).eq('id', driverId).single());
+      return check(await sb.from('drivers').select(`${DRIVER_PUBLIC}, profile:profiles!drivers_id_fkey(${PROFILE_PUBLIC})`).eq('id', driverId).single());
     },
     async listMyClients() {
       return check(await sb.from('contacts')
@@ -119,7 +119,7 @@ export function createBackend() {
     // ---------- Réservations ----------
     async listBookings({ from, to, status } = {}) {
       let q = sb.from('bookings').select(`*, client:profiles!bookings_client_id_fkey(${PROFILE_PUBLIC}),
-        driver:drivers(id, status, vehicle_brand, vehicle_model, vehicle_color, profile:profiles(${PROFILE_PUBLIC}))`)
+        driver:drivers!bookings_driver_id_fkey(id, status, vehicle_brand, vehicle_model, vehicle_color, profile:profiles!drivers_id_fkey(${PROFILE_PUBLIC}))`)
         .or(`client_id.eq.${me()},driver_id.eq.${me()}`).order('pickup_at', { ascending: true });
       if (from) q = q.gte('pickup_at', from.toISOString());
       if (to) q = q.lt('pickup_at', to.toISOString());
@@ -133,7 +133,7 @@ export function createBackend() {
     },
     async getBooking(id) {
       return check(await sb.from('bookings').select(`*, client:profiles!bookings_client_id_fkey(${PROFILE_PUBLIC}),
-        driver:drivers(${DRIVER_PUBLIC}, profile:profiles(${PROFILE_PUBLIC}))`).eq('id', id).single());
+        driver:drivers!bookings_driver_id_fkey(${DRIVER_PUBLIC}, profile:profiles!drivers_id_fkey(${PROFILE_PUBLIC}))`).eq('id', id).single());
     },
     async createBooking(b) { return check(await sb.from('bookings').insert({ ...b, client_id: me() }).select().single()); },
     async updateBooking(id, patch) { return check(await sb.from('bookings').update(patch).eq('id', id).select().single()); },
