@@ -18,7 +18,7 @@ select t.ok('push : sans mise en service, aucune clé publique', push_public_key
 select t.throws('push : un client ne peut pas mettre en service', format('select admin_init_push(%L, %L::jsonb, %L)', :PUB, :JWK, :URL), 'permission');
 select push_register('https://fcm.googleapis.com/fcm/send/lea-1', 'BLc4xRzKlKORKWlbdgFaBrrPK3ydWAHo4M0gs0i1oEKgPpWC5cW8OCzVrOQRv-1npXRWk8udnW3oKgZ1ZY4AfOg', 'dGVzdGF1dGhzZWNyZXQx');
 insert into bookings (client_id, driver_id, pickup_address, dropoff_address, pickup_at, client_phone)
-values (auth.uid(), :KARIM, '3 place Castellane', 'Vieux-Port', '2027-03-05 07:30:00+00', '0600000002');
+values (auth.uid(), :KARIM, '3 place Castellane', 'Vieux-Port', '2027-03-04 07:30:00+00', '0600000002');
 reset role;
 select t.ok('push : rien n''est envoyé tant que le service n''est pas en service', (select count(*) from net.calls) = 0);
 

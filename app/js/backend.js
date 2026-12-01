@@ -155,9 +155,13 @@ export function createBackend() {
       return check(await sb.from('messages').select('*').or(`client_id.eq.${me()},driver_id.eq.${me()}`)
         .order('created_at', { ascending: false }).limit(500));
     },
-    async sendMessage({ client_id, driver_id, body, booking_id = null }) {
-      return check(await sb.from('messages').insert({ client_id, driver_id, body, booking_id, sender_id: me() }).select().single());
+    // L'identifiant est créé par le téléphone : un envoi rejoué après une coupure ne crée jamais de doublon
+    async sendMessage({ id = crypto.randomUUID(), client_id, driver_id, body, booking_id = null }) {
+      const r = await sb.from('messages').insert({ id, client_id, driver_id, body, booking_id, sender_id: me() }).select().single();
+      if (r.error?.code === '23505') return check(await sb.from('messages').select('*').eq('id', id).single());
+      return check(r);
     },
+    async bookingConflicts(id) { return check(await sb.rpc('booking_conflicts', { p_booking: id })); },
     async markRead(clientId, driverId) { return check(await sb.rpc('mark_conversation_read', { p_client: clientId, p_driver: driverId })); },
 
     // ---------- Finances ----------
@@ -232,6 +236,21 @@ export function createBackend() {
         out.tables.invoice_events = (await sb.from('invoice_events').select('*').in('invoice_id', ids)).data || [];
       }
       return out;
+    },
+
+    // ---------- Suppression du compte (RGPD) ----------
+    async accountDeletionPreview() { return check(await sb.rpc('account_deletion_preview')); },
+    async deleteMyAccount(confirm) {
+      const u = me();
+      // Fichiers (photos, documents) effacés d'abord : la base ne peut pas les supprimer elle-même
+      for (const bucket of ['media', 'documents']) {
+        const { data } = await sb.storage.from(bucket).list(u, { limit: 1000 });
+        const paths = (data || []).filter((f) => f.name && f.id).map((f) => `${u}/${f.name}`);
+        if (paths.length) await sb.storage.from(bucket).remove(paths);
+      }
+      check(await sb.rpc('delete_my_account', { p_confirm: confirm }));
+      try { await sb.auth.signOut(); } catch {}
+      uid = null;
     },
 
     // ---------- Documents professionnels (chauffeur) ----------

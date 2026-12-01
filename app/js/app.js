@@ -239,7 +239,21 @@ async function boot() {
     }
   });
   window.addEventListener('hashchange', render);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBadges(); });
+  // Retour du réseau ou de l'application après une pause : les écrans rechargent ce qu'ils ont pu manquer
+  let hiddenAt = 0;
+  const resync = () => { if (!state.profile) return; refreshBadges(); window.dispatchEvent(new CustomEvent('vtc:resync')); window.dispatchEvent(new CustomEvent('vtc:bookings', { detail: { resync: true } })); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    if (Date.now() - hiddenAt > 15000) resync(); else refreshBadges();
+  });
+  const netBanner = () => {
+    let b = document.getElementById('offline');
+    if (navigator.onLine) { b?.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'offline'; b.className = 'offline-banner'; b.textContent = 'Hors connexion — les envois reprendront au retour du réseau'; document.body.appendChild(b); }
+  };
+  window.addEventListener('offline', netBanner);
+  window.addEventListener('online', () => { netBanner(); resync(); });
+  netBanner();
   render();
 }
 

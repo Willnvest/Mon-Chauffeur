@@ -18,7 +18,8 @@ function statusText(s) {
 }
 
 export function bookingRow(b, { as = 'driver' } = {}) {
-  const other = as === 'driver' ? b.client : b.driver?.profile;
+  const other = as === 'driver' ? (b.client || { first_name: b.client_name || 'Compte supprimé', last_name: '' })
+    : (b.driver?.profile || { first_name: 'Chauffeur', last_name: 'supprimé' });
   const href = as === 'driver' ? `#/chauffeur/demande/${b.id}` : `#/client/trajet/${b.id}`;
   return h`<a class="item" href="${href}">${avatar(other)}
     <div class="grow"><div class="row between"><b class="ellipsis">${shortName(other)}</b>${b.price != null ? h`<b>${eur(b.price)}</b>` : ''}</div>
@@ -101,7 +102,7 @@ export async function request(ctx) {
   const draw = async () => {
     const b = await api.getBooking(params.id);
     const history = (await api.listBookings({ status: ['completed'] })).filter((x) => x.client_id === b.client_id);
-    const c = b.client;
+    const c = b.client || { id: null, first_name: b.client_name || 'Compte supprimé', last_name: '' };
     const st = b.status;
     mount(root, h`<div class="screen no-tabs">
       ${topbar(st === 'pending' ? 'Nouvelle demande' : 'Course')}
@@ -109,7 +110,7 @@ export async function request(ctx) {
         <div class="row">${avatar(c)}<div class="grow"><b>${fullName(c)}</b>
           <div class="small muted">${history.length} course${history.length > 1 ? 's' : ''} avec vous</div></div>
           <span class="pill ${st}">${BOOKING_LABEL[st]}</span></div>
-        <a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/client/${c.id}">Voir le profil complet</a>
+        ${c.id ? h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/client/${c.id}">Voir le profil complet</a>` : ''}
       </div>
       <div class="card">
         <div class="route"><div><small>Départ</small>${b.pickup_address}</div><div><small>Arrivée</small>${b.dropoff_address}</div></div>
@@ -121,7 +122,7 @@ export async function request(ctx) {
         ${b.driver_message ? h`<p class="small muted" style="margin-bottom:0">Votre réponse : ${b.driver_message}</p>` : ''}
       </div>
       ${['accepted', 'in_progress', 'completed'].includes(st) ? h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/bon/${b.id}">${icon('doc', 18)} Bon de réservation</a>` : ''}
-      ${(b.client_phone || c.phone) ? h`<div class="btn-row" style="margin-top:12px">
+      ${!b.client_id ? '' : (b.client_phone || c.phone) ? h`<div class="btn-row" style="margin-top:12px">
         <a class="btn ghost small" href="tel:${b.client_phone || c.phone}">${icon('phone', 18)} Appeler</a>
         <a class="btn ghost small" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Message</a></div>`
         : h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Message</a>`}
@@ -132,8 +133,11 @@ export async function request(ctx) {
     const upd = (patch, msg) => busy(null, async () => { await api.updateBooking(b.id, patch); toast(msg); draw(); });
     if (st === 'pending') {
       mount(actions, h`<div class="btn-row"><button class="btn ghost shrink" id="no">Refuser</button><button class="btn" id="yes">Accepter la course</button></div>`);
-      actions.querySelector('#yes').onclick = () => {
+      actions.querySelector('#yes').onclick = async () => {
+        const conflicts = await api.bookingConflicts(b.id).catch(() => []);
         const s = sheet(h`<h2>Accepter la course</h2>
+          ${conflicts.length ? h`<div class="banner danger" style="margin-top:10px"><b>Attention : vous avez déjà ${conflicts.length > 1 ? `${conflicts.length} courses` : 'une course'} à moins d'une heure</b>
+            ${conflicts.map((o) => h`<div class="small">${time(o.pickup_at)} · ${o.pickup_address}</div>`)}</div>` : ''}
           <label class="field" style="margin-top:14px"><span>Prix TTC annoncé au client (€)</span>
             <input class="input" id="price" type="number" inputmode="decimal" min="0" step="0.5" value="${b.price ?? ''}" placeholder="Ex. 35"></label>
           <label class="field"><span>Message au client (facultatif)</span><input class="input" id="msg" maxlength="500" placeholder="Je serai devant l'entrée"></label>
@@ -193,7 +197,7 @@ export async function request(ctx) {
     } else actions.remove();
   };
   await draw();
-  const onChange = (e) => { if (e.detail?.new?.id === params.id && ctx.isCurrent()) draw(); };
+  const onChange = (e) => { if ((e.detail?.resync || e.detail?.new?.id === params.id) && ctx.isCurrent()) draw(); };
   window.addEventListener('vtc:bookings', onChange);
   return () => window.removeEventListener('vtc:bookings', onChange);
 }
@@ -292,7 +296,7 @@ export async function more({ root, state, api }) {
     <div class="section-title">Compte</div>
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
-      ${item('#/chauffeur/sauvegarde', 'download', 'Sauvegarde de mes données')}
+      ${item('#/chauffeur/sauvegarde', 'download', 'Mes données', 'Copie de sauvegarde, suppression du compte')}
       <button class="item" id="notif"><span class="avatar tone-2" style="width:38px;height:38px">🔔</span><div class="grow"><b>Notifications</b>
         <div class="small muted">${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
       <a class="item" href="#/confidentialite"><span class="avatar tone-4" style="width:38px;height:38px">🔒</span><div class="grow"><b>Confidentialité</b></div></a>

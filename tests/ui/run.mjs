@@ -180,6 +180,17 @@ await t('messagerie chauffeur : lire et répondre', async () => {
   await page.click('#quick .chip >> nth=0'); await page.waitForTimeout(300);
   expect((await has('Je suis arrivé')), 'réponse rapide non envoyée');
 });
+await t('messagerie : message envoyé hors connexion puis renvoyé au retour du réseau', async () => {
+  await ctx.setOffline(true); await page.waitForSelector('#offline');
+  await page.fill('#t', 'Message dans un tunnel'); await page.click('.composer button');
+  await page.waitForSelector('text=toucher pour réessayer');
+  const before = await page.evaluate(() => window.__MOCK_DB__.messages.filter((m) => m.body === 'Message dans un tunnel').length);
+  await ctx.setOffline(false); await page.waitForTimeout(800);
+  expect(!(await page.$('#offline')), 'bannière hors connexion restée');
+  expect(!(await has('toucher pour réessayer')), 'message toujours en échec');
+  const after = await page.evaluate(() => window.__MOCK_DB__.messages.filter((m) => m.body === 'Message dans un tunnel').length);
+  expect(before === 0 && after === 1, `envoi : ${before} → ${after}`);
+});
 await t('finances : tableau de bord (jour / semaine / mois / année)', async () => {
   await go('/chauffeur/finances'); await page.waitForSelector('text=Bénéfice estimé');
   for (const p of ['jour', 'semaine', 'annee', 'mois']) { await page.click(`[data-p=${p}]`); await page.waitForTimeout(200); }
@@ -332,6 +343,18 @@ await t('client : pages chauffeur interdites', async () => {
 await t('client : aucun accès à l\'administration', async () => {
   await go('/client/profil'); await page.waitForTimeout(200); expect(!(await has('Administration')), 'entrée admin visible');
   await go('/admin/tarifs'); await page.waitForTimeout(200); expect(!page.url().includes('/admin'), 'tarifs accessibles');
+});
+await t('client : suppression du compte (copie téléchargée, confirmation SUPPRIMER)', async () => {
+  await go('/client/sauvegarde'); await page.click('#del'); await page.waitForSelector('#confirm');
+  await page.fill('#confirm', 'oui'); await page.click('#go'); await page.waitForSelector('text=Tapez SUPPRIMER');
+  expect(await page.evaluate(() => !window.__MOCK_DB__.deleted), 'supprimé sans confirmation');
+  await page.fill('#confirm', 'supprimer');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#go')]);
+  expect(JSON.parse(readFileSync(await dl.path(), 'utf8')).tables, 'copie des données invalide');
+  await page.waitForSelector('text=Votre compte a été supprimé');
+  expect(await page.evaluate(() => window.__MOCK_DB__.deleted === 1), 'compte non supprimé');
+  await page.waitForTimeout(2500);
+  expect(await has('Client') || await has('Chauffeur'), 'pas revenu à l\'accueil');
 });
 await t('aucune requête vers un service extérieur (CDN)', async () => { expect(!external.length, external.slice(0, 3).join(' | ')); });
 await t('aucune erreur JavaScript', async () => { expect(!errors.length, errors.slice(0, 3).join(' | ')); });

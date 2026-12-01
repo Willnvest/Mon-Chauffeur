@@ -1,5 +1,5 @@
 // Vues communes : liste des conversations, conversation en temps réel, sauvegarde
-import { h, mount, busy, toast, avatar, icon, tabbar, topbar, empty, fullName, shortName, download } from '../ui.js';
+import { h, mount, busy, toast, avatar, icon, tabbar, topbar, empty, fullName, shortName, download, sheet } from '../ui.js';
 import { time, dateLong, sameDay, relativeDay, STATUS_LABEL } from '../lib/format.js';
 
 /** Contacts de l'utilisateur, sous une forme commune : { key, client_id, driver_id, person, status } */
@@ -93,6 +93,8 @@ export async function chat(ctx) {
         const sep = !prev || !sameDay(prev.created_at, m.created_at) ? h`<div class="day-sep">${dateLong(m.created_at)}</div>` : '';
         prev = m;
         const mine = m.sender_id === me;
+        if (m._failed) return h`${sep}<button class="bubble me failed" data-retry="${m.id}">${m.body}
+          <time>Non envoyé · toucher pour réessayer</time></button>`;
         return h`${sep}<div class="bubble ${mine ? 'me' : 'them'}${m._pending ? ' pending' : ''}">${m.body}
           <time>${time(m.created_at)}${mine ? (m._pending ? ' · envoi…' : m.read_at ? ' · Lu' : ' · Envoyé') : ''}</time></div>`;
       })}<div style="height:44px"></div>`);
@@ -107,19 +109,40 @@ export async function chat(ctx) {
   const ta = root.querySelector('#t');
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } });
+  // Envoi fiable : le message reste affiché en cas d'échec, puis est renvoyé (toucher, ou retour du réseau)
+  const deliver = async (tmp) => {
+    tmp._failed = false; tmp._pending = true; drawList();
+    try {
+      const saved = await api.sendMessage({ id: tmp.id, client_id: clientId, driver_id: driverId, body: tmp.body });
+      const i = messages.indexOf(tmp);
+      if (i < 0) return;
+      if (messages.some((m, j) => j !== i && m.id === saved.id)) messages.splice(i, 1); else messages[i] = saved;
+    } catch (e) {
+      tmp._pending = false; tmp._failed = true;
+      if (navigator.onLine) toast(e.message, true);
+    }
+    drawList();
+  };
   const send = async (text = ta.value) => {
     const body = text.trim();
     if (!body) return;
-    const tmp = { id: 'tmp' + Date.now(), body, sender_id: me, created_at: new Date().toISOString(), _pending: true };
-    messages.push(tmp); ta.value = ''; ta.style.height = 'auto'; drawList();
+    const tmp = { id: crypto.randomUUID(), body, sender_id: me, created_at: new Date().toISOString(), _pending: true };
+    messages.push(tmp); ta.value = ''; ta.style.height = 'auto';
+    await deliver(tmp);
+  };
+  list.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-retry]'); if (!el) return;
+    const m = messages.find((x) => x.id === el.dataset.retry); if (m) deliver(m);
+  });
+  // Retour du réseau ou de l'application : messages manqués rechargés, envois en échec relancés
+  const resync = async () => {
     try {
-      const saved = await api.sendMessage({ client_id: clientId, driver_id: driverId, body });
-      const i = messages.indexOf(tmp);
-      if (messages.some((m) => m.id === saved.id)) messages.splice(i, 1); else messages[i] = saved;
-    } catch (e) {
-      messages.splice(messages.indexOf(tmp), 1); ta.value = body; toast(e.message, true);
-    }
-    drawList();
+      const fresh = await api.listMessages(clientId, driverId);
+      const local = messages.filter((m) => m._pending || m._failed);
+      messages = fresh.concat(local.filter((m) => !fresh.some((f) => f.id === m.id)));
+      drawList(); markRead();
+      messages.filter((m) => m._failed).forEach(deliver);
+    } catch {}
   };
   root.querySelector('#f').onsubmit = (e) => { e.preventDefault(); send(); ta.focus(); };
   root.querySelectorAll('#quick .chip').forEach((b) => (b.onclick = () => send(b.textContent)));
@@ -129,8 +152,7 @@ export async function chat(ctx) {
     if (!m || m.client_id !== clientId || m.driver_id !== driverId) return;
     const i = messages.findIndex((x) => x.id === m.id);
     if (i >= 0) messages[i] = m;
-    else if (!messages.some((x) => x._pending && x.body === m.body && x.sender_id === m.sender_id)) messages.push(m);
-    else return; // notre propre message : remplacé à la réponse de l'envoi
+    else messages.push(m);
     drawList();
     if (m.sender_id !== me && document.visibilityState === 'visible') markRead();
   };
@@ -141,8 +163,10 @@ export async function chat(ctx) {
   const onVis = () => { if (document.visibilityState === 'visible') markRead(); };
   window.addEventListener('vtc:messages', onMsg);
   window.addEventListener('vtc:drivers', onDrv);
+  window.addEventListener('vtc:resync', resync);
   document.addEventListener('visibilitychange', onVis);
   return () => {
+    window.removeEventListener('vtc:resync', resync);
     window.removeEventListener('vtc:messages', onMsg);
     window.removeEventListener('vtc:drivers', onDrv);
     document.removeEventListener('visibilitychange', onVis);
@@ -152,7 +176,7 @@ export async function chat(ctx) {
 // ---------------------------------------------------------------- Sauvegarde
 export async function backup(ctx) {
   const { api, root, state } = ctx;
-  mount(root, h`<div class="screen no-tabs">${topbar('Sauvegarde de mes données')}
+  mount(root, h`<div class="screen no-tabs">${topbar('Mes données')}
     <div class="card"><h3>Où sont mes données ?</h3>
       <p class="small muted">Tout est enregistré sur le serveur sécurisé de l'application, pas seulement sur ce téléphone :
       si vous changez de téléphone ou réinstallez l'application, reconnectez-vous et vous retrouvez tout
@@ -164,7 +188,34 @@ export async function backup(ctx) {
       <button class="btn" id="dl">${icon('download', 18)} Télécharger mes données</button>
       <p class="hint" id="last"></p></div>
     ${state.profile.role === 'driver' ? h`<div class="card flat small muted">Pour vos factures au format Excel ou PDF, utilisez le menu <a class="link" href="#/chauffeur/factures">Factures</a>.</div>` : ''}
+    <div class="card" style="border:1px solid var(--red-soft)"><h3 style="color:var(--red)">Supprimer mon compte</h3>
+      <p class="small muted">Efface définitivement votre compte, vos messages, contacts, photos et documents.
+      Les factures déjà émises sont conservées 10 ans, comme l'exige la loi.</p>
+      <button class="btn danger" id="del">Supprimer mon compte</button></div>
   </div>`);
+  root.querySelector('#del').onclick = (e) => busy(e.target, async () => {
+    const p = await api.accountDeletionPreview();
+    if (p.is_owner) return toast('L\'administrateur principal ne peut pas supprimer son compte.', true);
+    if (p.in_progress) return toast('Une course est en cours : terminez-la d\'abord.', true);
+    const s = sheet(h`<h2>Supprimer définitivement ?</h2>
+      <ul class="steps">
+        ${p.upcoming ? h`<li><b>${p.upcoming} course(s) à venir</b> seront annulées et l'autre personne prévenue.</li>` : ''}
+        <li>Une copie de vos données va d'abord être téléchargée sur ce téléphone.</li>
+        ${p.invoices_kept ? h`<li>${p.invoices_kept} facture(s) émise(s) restent archivées 10 ans (obligation légale).</li>` : ''}
+        <li>Cette action est <b>irréversible</b>.</li></ul>
+      <label class="field"><span>Pour confirmer, tapez SUPPRIMER</span><input class="input" id="confirm" autocomplete="off" autocapitalize="characters"></label>
+      <div class="btn-row" style="margin-top:14px"><button class="btn ghost" data-close>Annuler</button><button class="btn danger" id="go">Supprimer</button></div>`);
+    s.el.querySelector('#go').onclick = (ev) => busy(ev.target, async () => {
+      const word = s.el.querySelector('#confirm').value.trim().toUpperCase();
+      if (word !== 'SUPPRIMER') return toast('Tapez SUPPRIMER pour confirmer', true);
+      const data = await api.exportAll();
+      download(`mes-donnees-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2), 'application/json');
+      await api.deleteMyAccount(word);
+      s.close(); localStorage.clear();
+      toast('Votre compte a été supprimé');
+      setTimeout(() => { location.hash = '/'; location.reload(); }, 1500);
+    });
+  });
   const last = localStorage.getItem('lastBackup');
   if (last) root.querySelector('#last').textContent = `Dernière copie téléchargée : ${new Date(last).toLocaleString('fr-FR')}`;
   root.querySelector('#dl').onclick = (e) => busy(e.target, async () => {

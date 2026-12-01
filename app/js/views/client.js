@@ -209,7 +209,7 @@ export async function trip(ctx) {
   const draw = async () => {
     const b = await api.getBooking(params.id);
     const invoices = b.status === 'completed' ? (await api.listInvoices()).filter((i) => i.booking_id === b.id) : [];
-    const p = b.driver.profile;
+    const p = b.driver?.profile || { id: null, first_name: 'Chauffeur', last_name: 'supprimé' };
     const idx = STEPS.indexOf(b.status);
     mount(root, h`<div class="screen no-tabs">${topbar('Ma course')}
       <div class="card ${b.status === 'accepted' ? 'lime' : ''}">
@@ -218,8 +218,8 @@ export async function trip(ctx) {
         ${idx >= 0 ? h`<div class="row" style="margin-top:12px;gap:6px">${STEPS.map((s, i) => h`<i style="flex:1;height:5px;border-radius:9px;background:${i <= idx ? 'var(--navy)' : '#dfe3ea'}"></i>`)}</div>` : ''}
         ${b.driver_message ? h`<p style="margin:12px 0 0">💬 ${p.first_name} : « ${b.driver_message} »</p>` : ''}
       </div>
-      <a class="card row" href="#/client/chauffeur/${b.driver_id}" style="text-decoration:none">${avatar(p, { status: b.driver.status })}
-        <div class="grow"><b>${shortName(p)}</b><div class="small muted">${[b.driver.vehicle_brand, b.driver.vehicle_model, b.driver.vehicle_color].filter(Boolean).join(' · ')}</div></div></a>
+      ${b.driver ? h`<a class="card row" href="#/client/chauffeur/${b.driver_id}" style="text-decoration:none">${avatar(p, { status: b.driver.status })}
+        <div class="grow"><b>${shortName(p)}</b><div class="small muted">${[b.driver.vehicle_brand, b.driver.vehicle_model, b.driver.vehicle_color].filter(Boolean).join(' · ')}</div></div></a>` : h`<div class="card flat small muted">Ce chauffeur a supprimé son compte.</div>`}
       <div class="card"><div class="route"><div><small>Départ</small>${b.pickup_address}</div><div><small>Arrivée</small>${b.dropoff_address}</div></div>
         <dl class="kv" style="margin-top:14px"><dt>Date</dt><dd>${dateTime(b.pickup_at)}</dd><dt>Passagers</dt><dd>${b.passengers}</dd>
           <dt>Bagages</dt><dd>${b.luggage}</dd><dt>Prix</dt><dd>${b.price != null ? eur(b.price) : 'À confirmer'}</dd></dl>
@@ -228,8 +228,8 @@ export async function trip(ctx) {
       <div style="height:90px"></div>
       <div class="sticky-actions"><div class="btn-row">
         ${['pending', 'accepted'].includes(b.status) ? h`<button class="btn ghost shrink" id="cancel">Annuler</button>` : ''}
-        <a class="btn" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Écrire à ${p.first_name}</a>
-        ${['completed', 'refused', 'cancelled'].includes(b.status) ? h`<a class="btn lime" href="#/client/reserver/${b.driver_id}">Réserver à nouveau</a>` : ''}</div></div></div>`);
+        ${b.driver_id ? h`<a class="btn" href="#/chat/${b.client_id}/${b.driver_id}">${icon('chat', 18)} Écrire à ${p.first_name}</a>` : ''}
+        ${b.driver_id && ['completed', 'refused', 'cancelled'].includes(b.status) ? h`<a class="btn lime" href="#/client/reserver/${b.driver_id}">Réserver à nouveau</a>` : ''}</div></div></div>`);
     root.querySelector('#cancel')?.addEventListener('click', async () => {
       if (await confirmSheet('Annuler cette course ?', `${p.first_name} sera prévenu immédiatement.`, { ok: 'Annuler la course', danger: true })) {
         busy(null, async () => { await api.updateBooking(b.id, { status: 'cancelled' }); toast('Course annulée'); draw(); });
@@ -237,7 +237,7 @@ export async function trip(ctx) {
     });
   };
   await draw();
-  const onChange = (e) => { if (e.detail?.new?.id === params.id && ctx.isCurrent()) draw(); };
+  const onChange = (e) => { if ((e.detail?.resync || e.detail?.new?.id === params.id) && ctx.isCurrent()) draw(); };
   window.addEventListener('vtc:bookings', onChange);
   return () => window.removeEventListener('vtc:bookings', onChange);
 }
@@ -260,7 +260,7 @@ export async function profile(ctx) {
       <div class="small muted">${i.issue_date} · ${eur(i.total_ttc)}</div></div></a>`)}</div>` : h`<div class="card flat small muted">Vos factures apparaîtront ici lorsque vos chauffeurs les émettront.</div>`}
     <div class="section-title">Réglages</div>
     <div class="list"><button class="item" id="notif">🔔 <div class="grow"><b>Activer les notifications</b></div></button>
-      <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Exporter mes données</b></div></a>
+      <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Mes données</b><div class="small muted">Copie, suppression du compte</div></div></a>
       ${state.admin ? h`<a class="item chev" href="#/admin">🛡️ <div class="grow"><b>Administration</b></div></a>` : ''}
       <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité</b></div></a>
       <button class="item" id="out">${icon('logout', 20)} <div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>

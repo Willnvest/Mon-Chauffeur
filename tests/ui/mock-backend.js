@@ -134,9 +134,11 @@
     },
     async listMessages(c, d) { return clone(db.messages.filter((m) => m.client_id === c && m.driver_id === d).sort((a, b) => new Date(a.created_at) - new Date(b.created_at))); },
     async listRecentMessages() { return clone(db.messages.filter((m) => m.client_id === me() || m.driver_id === me()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))); },
-    async sendMessage({ client_id, driver_id, body, booking_id = null }) {
+    async sendMessage({ id = uuid(), client_id, driver_id, body, booking_id = null }) {
+      if (!navigator.onLine) throw new Error('Failed to fetch');
       if (!linked(client_id, driver_id) || ![client_id, driver_id].includes(me())) throw new Error('Conversation non autorisée');
-      const m = { id: uuid(), client_id, driver_id, sender_id: me(), body, booking_id, created_at: iso(Date.now()), read_at: null };
+      if (db.messages.some((x) => x.id === id)) return clone(db.messages.find((x) => x.id === id));
+      const m = { id, client_id, driver_id, sender_id: me(), body, booking_id, created_at: iso(Date.now()), read_at: null };
       db.messages.push(m); emit('messages', 'INSERT', m); return wait(clone(m));
     },
     async markRead(c, d) { let n = 0; db.messages.forEach((m) => { if (m.client_id === c && m.driver_id === d && m.sender_id !== me() && !m.read_at) { m.read_at = iso(Date.now()); n++; } }); return n; },
@@ -203,6 +205,23 @@
     async removeDocument(doc) { db.documents = db.documents.filter((d) => !(d.id === doc.id && d.status !== 'approved')); },
     async documentUrl() { return 'data:text/plain,document'; },
     // ---- administration
+    async bookingConflicts() { return []; },
+    async accountDeletionPreview() {
+      return { upcoming: db.bookings.filter((b) => (b.client_id === uid || b.driver_id === uid) && ['pending', 'accepted'].includes(b.status)).length,
+        in_progress: db.bookings.filter((b) => (b.client_id === uid || b.driver_id === uid) && b.status === 'in_progress').length,
+        invoices_kept: db.invoices.filter((i) => (i.driver_id === uid || i.client_profile_id === uid) && i.status === 'issued').length,
+        is_owner: !!db.admins.find((a) => a.user_id === uid && a.is_owner) };
+    },
+    async deleteMyAccount(word) {
+      if (word !== 'SUPPRIMER') throw new Error('Confirmation incorrecte');
+      db.bookings.filter((b) => b.client_id === uid && ['pending', 'accepted'].includes(b.status)).forEach((b) => { b.status = 'cancelled'; });
+      db.bookings.filter((b) => b.client_id === uid).forEach((b) => { b.client_id = null; b.client_name = 'Compte supprimé'; b.client_phone = null; });
+      db.messages = db.messages.filter((m) => m.client_id !== uid && m.driver_id !== uid);
+      db.contacts = db.contacts.filter((c) => c.client_id !== uid);
+      db.users = db.users.filter((u) => u.id !== uid); db.profiles = db.profiles.filter((p) => p.id !== uid);
+      db.deleted = (db.deleted || 0) + 1;
+      uid = null; localStorage.removeItem('mockUid'); authCbs.forEach((cb) => cb('SIGNED_OUT', null));
+    },
     async pushPublicKey() { return db.push.config?.public_key || null; },
     async pushRegister(endpoint, p256dh, auth) { db.push.subs = db.push.subs.filter((x) => x.endpoint !== endpoint).concat({ endpoint, p256dh, auth, user_id: uid }); },
     async adminInitPush(pub, jwk, url) {
