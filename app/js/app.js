@@ -12,6 +12,7 @@ import * as admin from './views/admin.js';
 import * as documents from './views/documents.js';
 import * as slip from './views/slip.js';
 import { ownerInitPush, ensurePush } from './lib/push.js';
+import { initInstall } from './lib/install.js';
 
 const root = document.getElementById('app');
 const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
@@ -255,4 +256,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.hash) location.hash = e.data.hash; });
 }
 
+initInstall();
 boot();

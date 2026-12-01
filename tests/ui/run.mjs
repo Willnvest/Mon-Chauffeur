@@ -57,6 +57,22 @@ await page.waitForSelector('.screen');
 await t('accueil public : choix client / chauffeur', async () => {
   expect((await has('Je suis chauffeur')), 'bouton chauffeur absent'); await shot('01-accueil');
 });
+await t('installation : bannière « Installer Mon Chauffeur » et marche à suivre', async () => {
+  await page.waitForSelector('#install-banner'); await shot('00-installer');
+  await page.click('[data-install]'); await page.waitForSelector('text=Installer l\'application');
+  await page.click('.sheet [data-close]');
+  await page.click('[data-later]'); expect(!(await page.$('#install-banner')), 'bannière toujours visible');
+  await page.reload(); await page.waitForTimeout(2000); expect(!(await page.$('#install-banner')), 'bannière revenue malgré « plus tard »');
+});
+await t('installation : Chrome confirme que l\'application est installable (Android)', async () => {
+  const cdp = await ctx.newCDPSession(page);
+  const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+  expect(!installabilityErrors.length, JSON.stringify(installabilityErrors));
+  const m = JSON.parse((await cdp.send('Page.getAppManifest')).data);
+  expect(m.display === 'standalone' && m.icons.some((i) => i.purpose === 'maskable'), 'manifeste incomplet');
+  for (const sel of ['link[rel=apple-touch-icon]', 'meta[name=apple-mobile-web-app-capable]', 'meta[name=apple-mobile-web-app-title]']) expect(await page.$(sel), 'iPhone : ' + sel + ' absent');
+  await cdp.detach();
+});
 await t('connexion : mauvais mot de passe refusé', async () => {
   await go('/connexion'); await page.fill('[name=email]', 'karim@test.fr'); await page.fill('[name=password]', 'faux');
   await page.click('button[type=submit]'); await page.waitForTimeout(200);
