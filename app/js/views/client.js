@@ -263,7 +263,7 @@ export async function profile(ctx) {
       <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Exporter mes données</b></div></a>
       ${state.admin ? h`<a class="item chev" href="#/admin">🛡️ <div class="grow"><b>Administration</b></div></a>` : ''}
       <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité</b></div></a>
-      <button class="item" id="out">⏻ <div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
+      <button class="item" id="out">${icon('logout', 20)} <div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>
   </div>${tabbar('client', 'profil', state.badges)}`);
   const f = root.querySelector('#f');
