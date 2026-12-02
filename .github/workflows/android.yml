@@ -18,7 +18,12 @@ jobs:
         env: { K: '${{ secrets.ANDROID_KEYSTORE_B64 }}', P: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
         run: |
           if [ -z "$K" ] || [ -z "$P" ]; then echo "::error::Secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD absents"; exit 1; fi
-          echo "$K" | base64 -d > "$RUNNER_TEMP/monchauffeur.jks"
+          printf '%s' "$K" | LC_ALL=C tr -cd 'A-Za-z0-9+/=' | base64 -d > "$RUNNER_TEMP/monchauffeur.jks"
+          # le mot de passe ne contient que lettres et chiffres : on retire espaces, retours à la ligne et caractères invisibles collés depuis un téléphone
+          CLEAN=$(printf '%s' "$P" | LC_ALL=C tr -cd 'A-Za-z0-9')
+          echo "::add-mask::$CLEAN"
+          echo "Longueur du mot de passe nettoyé : ${#CLEAN} (attendu : 32)"
+          echo "KEYSTORE_PASSWORD=$CLEAN" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -26,7 +31,6 @@ jobs:
       - name: Fabriquer l'APK signé
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/monchauffeur.jks
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
           gradle -p android assembleRelease --no-daemon --stacktrace
