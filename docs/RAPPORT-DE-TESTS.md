@@ -1,16 +1,17 @@
-# Rapport de tests — version 1.7.0 (2 décembre 2026)
+# Rapport de tests — version 1.10.0 (2 décembre 2026)
 
 ## Résultats automatiques
 
 | Batterie | Ce qui est testé | Résultat |
 |---|---|---|
-| Base de données (PostgreSQL 16, émulation Supabase sans droits par défaut) | Droits d'accès entre utilisateurs (RLS), réservations, messagerie, facturation inaltérable, administration et permissions, suspension, documents, centre de tarification, bon de réservation, notifications push, suppression de compte RGPD, anti-doublon et limites, sécurité (SOS, contacts de confiance, signalements, blocage, journal des positions), grille tarifaire, devis, fidélité, page pro, automatisations | **274 / 274** |
-| Tests unitaires (Node) | Factures (TVA, arrondis, avoirs), finances, calendrier, grille tarifaire (nuit, week-end, jours fériés, minimum), Factur-X | **21 / 21** |
+| Base de données (PostgreSQL 16, émulation Supabase sans droits par défaut) | Droits d'accès entre utilisateurs (RLS), réservations, messagerie, facturation inaltérable, administration et permissions, suspension, documents, centre de tarification, bon de réservation, notifications push, suppression de compte RGPD, anti-doublon et limites, sécurité (SOS, contacts de confiance, signalements, blocage, journal des positions), grille tarifaire, devis, fidélité, page pro, automatisations, paiement des formules (prix calculés par la base, droits accordés uniquement sur événement Stripe, rejeu sans doublon, renouvellement, résiliation) | **295 / 295** |
+| Tests unitaires (Node) | Factures (TVA, arrondis, avoirs), finances, calendrier, grille tarifaire (nuit, week-end, jours fériés, minimum), Factur-X | **22 / 22** |
 | QR codes (décodeur indépendant OpenCV) | 7 contenus, accents, € | **7 / 7** |
 | Documents (pypdf, openpyxl) | Facture PDF multi-pages, Excel ; bon de réservation (7 mentions de l'arrêté du 6 août 2025) | **10 / 10** + bon **10 / 10** |
 | Notifications push (bibliothèque « cryptography ») | Chiffrement RFC 8291 déchiffré, signature VAPID vérifiée, services non officiels refusés | **9 / 9** |
 | Factur-X (lxml, pypdf) | Profil BASIC EN 16931, cohérence des totaux, TVA 10 %, franchise 293 B, avoir 381, XML intégré au PDF | **23 / 23** |
-| Interface (Chromium tactile, 390×844 et 360×740) | Parcours complets chauffeur, client et administrateur, hors connexion, installation, sécurité, outils pro, suppression de compte, aucun débordement d'écran, aucune erreur JavaScript, aucune dépendance extérieure | **66 / 66** (×2 tailles) |
+| Paiement Stripe (fonction « paiement », Stripe et base simulés) | Signature HMAC vérifiée (clé, corps, ancienneté), prix envoyé à Stripe = prix de la base, code promo, essai, adresse de retour, espace « Gérer mon abonnement », CORS | **23 / 23** |
+| Interface (Chromium tactile, 390×844 et 360×740) | Parcours complets chauffeur, client et administrateur, hors connexion, installation, sécurité, outils pro, suppression de compte, abonnement et paiement, aucun débordement d'écran, aucune erreur JavaScript, aucune dépendance extérieure | **70 / 70** (×2 tailles) |
 
 Relancer : `tests/run-all.sh` (petit écran : `VIEWPORT=360x740 node tests/ui/run.mjs`).
 

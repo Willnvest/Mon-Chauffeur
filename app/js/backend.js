@@ -252,6 +252,27 @@ export function createBackend() {
       return out;
     },
 
+    // ---------- Abonnement (paiement par Stripe ; les prix viennent du centre de tarification) ----------
+    async publicPlans() { return check(await sb.rpc('public_plans')) || []; },
+    async myEntitlements() {
+      return check(await sb.from('entitlements').select('id, plan_key, source, starts_at, ends_at, revoked_at, stripe_subscription_id')
+        .eq('user_id', me()).order('created_at', { ascending: false }));
+    },
+    async payment(action, extra = {}) {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) throw new Error('Connexion requise');
+      let r;
+      try {
+        r = await fetch(`${SUPABASE_URL}/functions/v1/paiement`, { method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session.access_token}` },
+          body: JSON.stringify({ action, return_url: location.origin + location.pathname, ...extra }) });
+      } catch { throw new Error('Paiement injoignable : vérifiez votre connexion.'); }
+      const out = await r.json().catch(() => ({}));
+      if (r.status === 404 && !out.error) throw new Error('Le paiement en ligne n\'est pas encore activé.');
+      if (!r.ok || !out.url) throw new Error(out.error || 'Paiement indisponible pour le moment.');
+      return out.url;
+    },
+
     // ---------- Outils pro (grille, devis, fidélité, page pro) ----------
     async serviceAccess(key) { const { data, error } = await sb.rpc('service_access', { p_service: key }); return error ? { available: true, reason: 'inconnu' } : data; },
     async getPricing() { return (await sb.from('driver_pricing').select('*').eq('driver_id', me()).maybeSingle()).data; },

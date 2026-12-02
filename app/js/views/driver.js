@@ -322,7 +322,8 @@ export async function more({ root, state, api }) {
       ${item('#/chauffeur/fidelite', 'star', 'Fidélité', 'Récompensez vos clients réguliers')}
       ${item('#/chauffeur/page-pro', 'share', 'Page professionnelle', 'Votre vitrine en ligne')}</div>
     <div class="section-title">Compte</div>
-    <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
+    <div class="list">${item('#/chauffeur/abonnement', 'star', 'Mon abonnement', 'Formule, paiement, factures')}
+      ${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
       ${item('#/securite', 'shield', 'Sécurité', 'SOS, contacts de confiance, signalements')}
       ${isNativeAndroid() ? h`<a class="item chev" href="monchauffeur://bulle"><span class="avatar tone-2" style="width:38px;height:38px">🫧</span><div class="grow"><b>Bulle flottante</b><div class="small muted">Accès rapide par-dessus vos autres applis</div></div></a>`

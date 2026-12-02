@@ -278,6 +278,23 @@ await t('outils pro : fidélité et page professionnelle', async () => {
   await page.click('a:has-text("Aperçu")'); await page.waitForFunction(() => location.hash.startsWith('#/d/')); await page.waitForSelector('.section-title:has-text("Forfaits")');
   expect(await has('Marseille et aéroport'), 'zone absente : ' + (await text()).slice(0, 700)); expect(await has('Gare → Aéroport'), 'forfait absent : ' + (await text()).slice(0, 600)); await shot('34-page-pro');
 });
+await t('abonnement : choisir une formule et payer (Stripe)', async () => {
+  await go('/chauffeur/plus'); await page.click('a[href="#/chauffeur/abonnement"]'); await page.waitForSelector('[data-buy=pro]');
+  expect(await has('9,90'), 'prix mensuel absent'); expect(!(await has('Centre de tarification')), 'centre de tarification visible côté chauffeur');
+  await page.click('[data-period=year]'); expect(await has('99,00'), 'prix annuel absent');
+  await page.fill('#code', 'FAUX'); await page.click('[data-buy=pro]'); await page.waitForSelector('.toast.err');
+  expect((await page.textContent('.toast.err')).includes('Code promotionnel invalide'), 'erreur de code non affichée');
+  await page.fill('#code', 'BIENVENUE50'); await page.click('[data-buy=pro]'); await page.waitForSelector('text=Paiement reçu');
+  const last = await page.evaluate(() => window.__lastPayment);
+  expect(last.action === 'checkout' && last.plan === 'pro' && last.period === 'year' && last.code === 'BIENVENUE50', 'demande de paiement incorrecte : ' + JSON.stringify(last));
+  await go('/chauffeur/abonnement?paiement=annule'); await page.waitForSelector('text=aucun montant');
+  await page.evaluate(() => { window.__MOCK_DB__.ents = [{ id: 'e1', plan_key: 'pro', source: 'paid', starts_at: new Date(Date.now() - 864e5).toISOString(), ends_at: new Date(Date.now() + 30 * 864e5).toISOString(), revoked_at: null, stripe_subscription_id: 'sub_1' }]; });
+  await go('/chauffeur/plus'); await go('/chauffeur/abonnement'); await page.waitForSelector('#portal');
+  expect(await has('Formule active'), 'formule active non affichée'); expect(await has('Renouvelée automatiquement'), 'renouvellement non indiqué');
+  await page.click('#portal'); await page.waitForTimeout(300);
+  expect((await page.evaluate(() => window.__lastPayment)).action === 'portal', 'espace de gestion non ouvert');
+  await page.evaluate(() => { window.__MOCK_DB__.ents = []; }); await shot('35-abonnement');
+});
 await t('admin : entrée « Administration » visible pour l\'administrateur', async () => {
   await go('/chauffeur/plus'); expect(await has('Administration'), 'entrée absente');
   await page.click('a[href="#/admin"]'); await page.waitForSelector('text=Gestion');

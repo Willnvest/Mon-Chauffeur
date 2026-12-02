@@ -13,7 +13,7 @@ async function gate(ctx, key, title) {
   const a = await ctx.api.serviceAccess(key);
   if (a.available) return true;
   mount(ctx.root, h`<div class="screen no-tabs">${topbar(title)}<div class="card flat">${empty('🔒', 'Outil non disponible', REASON[a.reason] || 'Accès non disponible.')}</div>
-    <p class="hint">Contactez l'équipe Mon Chauffeur pour l'activer.</p></div>`);
+    ${a.reason === 'formule_requise' ? h`<a class="btn" href="#/chauffeur/abonnement">Voir les formules</a>` : h`<p class="hint">Contactez l'équipe Mon Chauffeur pour l'activer.</p>`}</div>`);
   return false;
 }
 const n = (v) => (v === '' || v == null ? 0 : Number(String(v).replace(',', '.')));

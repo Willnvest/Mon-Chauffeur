@@ -214,6 +214,13 @@
     // ---- administration
     async bookingConflicts() { return []; },
     async serviceAccess() { return { available: true, reason: 'gratuit' }; },
+    async publicPlans() { return [{ key: 'pro', name: 'PRO', kind: 'subscription', month: 990, year: 9900, once: null, services: ['Grille tarifaire', 'Devis'] },
+      { key: 'activation', name: 'Activation', kind: 'one_time', month: null, year: null, once: 2990, services: [] }]; },
+    async myEntitlements() { return clone(db.ents || []); },
+    async payment(action, extra = {}) { db.lastPayment = { action, ...extra }; window.__lastPayment = db.lastPayment;
+      if (extra.code === 'FAUX') throw new Error('Code promotionnel invalide ou expiré');
+      if (action === 'portal' && !(db.ents || []).some((e) => e.stripe_subscription_id)) throw new Error('Aucun abonnement payé pour ce compte.');
+      return '#/chauffeur/abonnement?paiement=ok'; },
     async getPricing() { return clone(db.pricing); },
     async savePricing(g) { db.pricing = { ...g, driver_id: uid }; return clone(db.pricing); },
     async listFlatRates() { return clone(db.flats.filter((f) => f.driver_id === uid)); },
