@@ -77,7 +77,7 @@ export async function slipPdf(PDFLib, b, legal, profile, driver) {
   const extra = [
     `Destination : ${b.dropoff_address || '—'}`,
     `Passagers : ${b.passengers ?? '—'} · Bagages : ${b.luggage ?? 0}${b.price != null ? ` · Prix convenu : ${Number(b.price).toFixed(2).replace('.', ',')} € TTC` : ''}`,
-    driver ? `Véhicule : ${[driver.vehicle_brand, driver.vehicle_model, driver.vehicle_color].filter(Boolean).join(' ')}${driver.vehicle_plate ? ' · ' + driver.vehicle_plate : ''}` : '',
+    driver && (driver.vehicle_brand || driver.vehicle_model || driver.vehicle_plate) ? `Véhicule : ${[driver.vehicle_brand, driver.vehicle_model, driver.vehicle_color].filter(Boolean).join(' ')}${driver.vehicle_plate ? ' · ' + driver.vehicle_plate : ''}` : '',
     legal?.vtc_card_number ? `Carte professionnelle VTC : ${legal.vtc_card_number}` : '',
   ].filter(Boolean);
   for (const e of extra) for (const l of wrap(e, W - 2 * M)) { text(l, M, y); y -= 13; }
