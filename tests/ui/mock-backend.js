@@ -62,7 +62,7 @@
     get uid() { return uid; },
     async getSession() { return uid ? { user: { id: uid } } : null; },
     async consumeAuthFragment(frag) {
-      const p = new URLSearchParams(frag.replace(/^#/, ''));
+      const p = new URLSearchParams(frag.slice(frag.lastIndexOf('#') + 1));
       if (p.get('error_description')) return { error: p.get('error_description') };
       const id = p.get('access_token'); if (!id || !db.profiles.find((x) => x.id === id)) return { error: 'invalid token' };
       uid = id; localStorage.setItem('mockUid', id); authCbs.forEach((cb) => cb('SIGNED_IN', { user: { id } }));

@@ -364,6 +364,12 @@ await t('lien de confirmation d\'un autre compte ouvert dans l\'application déj
   await page.waitForSelector('text=Adresse e-mail confirmée'); await page.waitForTimeout(800);
   expect((await page.evaluate(() => location.hash)).startsWith('#/client'), 'adresse : ' + (await page.evaluate(() => location.hash)));
   expect(!(await has('Vous êtes disponible')), 'écran chauffeur encore affiché');
+  // ancien lien « mot de passe oublié » (deux #) : écran « Nouveau mot de passe » du bon compte
+  await page.evaluate((id) => { window.__h = []; const r = history.replaceState.bind(history); history.replaceState = (a, b, u) => { window.__h.push('R ' + u); r(a, b, u); };
+    window.addEventListener('hashchange', () => window.__h.push('H ' + location.hash));
+    location.hash = `#/nouveau-mot-de-passe#access_token=${id}&refresh_token=x&type=recovery`; }, client.id);
+  await page.waitForTimeout(800);
+  expect((await page.evaluate(() => location.hash)) === '#/nouveau-mot-de-passe', 'mot de passe : ' + (await page.evaluate(() => location.hash + ' | ' + window.__h.join(' ; '))));
   await page.evaluate(() => { location.hash = '#error_description=Email+link+is+invalid+or+has+expired'; });
   await page.waitForSelector('text=Ce lien a expiré');
   // retour au compte chauffeur pour la suite

@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
 // version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
 // Les données (Supabase) ne sont jamais mises en cache ici.
-const VERSION = 'v1.9.2';
+const VERSION = 'v1.9.3';
 const CACHE = 'mon-chauffeur-' + VERSION;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',

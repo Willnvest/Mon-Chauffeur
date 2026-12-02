@@ -30,7 +30,7 @@ export function translateError(msg) {
 export function createBackend() {
   if (!window.supabase?.createClient) throw new Error('Bibliothèque Supabase indisponible');
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, // liens e-mail traités par l'application (app.js)
   });
   let uid = null;
   const me = () => { if (!uid) throw new Error('Connexion requise'); return uid; };
@@ -45,7 +45,8 @@ export function createBackend() {
     // Lien reçu par e-mail (confirmation, mot de passe) ouvert alors que l'application est déjà ouverte :
     // le navigateur ne recharge pas la page, on installe nous-mêmes la session contenue dans l'adresse.
     async consumeAuthFragment(fragment) {
-      const p = new URLSearchParams(fragment.replace(/^#/, ''));
+      // l'adresse peut contenir deux « # » (ancien lien : #/nouveau-mot-de-passe#access_token=…) : on lit le dernier
+      const p = new URLSearchParams(fragment.slice(fragment.lastIndexOf('#') + 1));
       if (p.get('error_description')) return { error: p.get('error_description').replace(/\+/g, ' ') };
       if (!p.get('access_token') || !p.get('refresh_token')) return null;
       const { data, error } = await sb.auth.setSession({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token') });
@@ -74,7 +75,7 @@ export function createBackend() {
       await sb.auth.signOut(); uid = null;
     },
     async resetPassword(email) {
-      check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#/nouveau-mot-de-passe' }));
+      check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
     },
     async updatePassword(password) { check(await sb.auth.updateUser({ password })); },
 

@@ -226,7 +226,8 @@ async function boot() {
     setTimeout(() => toast(`Connexion impossible : ${e.message || e}`, true), 300);
     await state.api.signOut(); throw e;
   }));
-  const session = await state.api.getSession();
+  const fromEmailLink = /(^#|#|&)(access_token|error_description)=/.test(location.hash);
+  const session = fromEmailLink ? null : await state.api.getSession();
   if (session) { try { await ensureLogin(); } catch {} }
 
   // Changement de compte sans déconnexion (lien de confirmation d'un autre compte) : on repart de zéro
@@ -252,20 +253,21 @@ async function boot() {
       go('/nouveau-mot-de-passe', true);
     }
   });
-  const authFragment = () => /(^#|&)(access_token|error_description)=/.test(location.hash);
+  const authFragment = () => /(^#|#|&)(access_token|error_description)=/.test(location.hash);
   const handleAuthFragment = async () => {
     const frag = location.hash;
     history.replaceState(null, '', location.pathname + location.search + '#/');
+    if (/access_token=/.test(frag)) resetUser(); // le lien concerne peut-être un autre compte que celui ouvert
     const r = await state.api.consumeAuthFragment(frag).catch((e) => ({ error: e.message }));
     if (!r) return render();
     if (r.error) { toast(/expired|invalid/i.test(r.error) ? 'Ce lien a expiré ou a déjà servi : connectez-vous ou demandez un nouveau lien' : r.error, true); return go('/connexion', true); }
-    resetUser();
     try { await ensureLogin(); } catch { return; }
     if (r.type === 'recovery') return go('/nouveau-mot-de-passe', true);
     toast(r.type === 'signup' ? 'Adresse e-mail confirmée — bienvenue !' : 'Connexion réussie');
     go(home(), true);
   };
   window.addEventListener('hashchange', () => (authFragment() ? handleAuthFragment() : render()));
+  if (fromEmailLink) await handleAuthFragment();
   // Retour du réseau ou de l'application après une pause : les écrans rechargent ce qu'ils ont pu manquer
   let hiddenAt = 0;
   const resync = () => { if (!state.profile) return; refreshBadges(); window.dispatchEvent(new CustomEvent('vtc:resync')); window.dispatchEvent(new CustomEvent('vtc:bookings', { detail: { resync: true } })); };
