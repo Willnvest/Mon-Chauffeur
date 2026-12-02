@@ -82,6 +82,7 @@ export async function signup({ root, api, query }) {
         mount(root, h`<div class="screen no-tabs"><div class="card center" style="margin-top:40px">
           <div style="font-size:44px">✉️</div><h2>Vérifiez vos e-mails</h2>
           <p class="muted">Un lien de confirmation a été envoyé à <b>${d.email}</b>. Ouvrez-le, puis revenez ici pour vous connecter.</p>
+          <p class="small muted">Rien reçu après 2 minutes ? Regardez dans les <b>courriers indésirables (spams)</b> et marquez l'e-mail comme « non indésirable ».</p>
           <a class="btn" href="#/connexion">Se connecter</a></div></div>`);
       }
     });
