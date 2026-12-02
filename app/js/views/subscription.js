@@ -14,7 +14,7 @@ export async function subscription(ctx) {
   let period = 'month';
   const now = Date.now();
   const active = ents.filter((e) => !e.revoked_at && new Date(e.starts_at).getTime() <= now && (!e.ends_at || new Date(e.ends_at).getTime() > now));
-  const name = (k) => plans.find((p) => p.key === k)?.name || k;
+  const name = (k) => plans.find((p) => p.key === k)?.name || String(k).toUpperCase();
   const paid = ents.some((e) => e.stripe_subscription_id);
 
   const draw = () => {
