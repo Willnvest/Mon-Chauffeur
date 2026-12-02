@@ -34,7 +34,9 @@ const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const has = async (s) => (await text()).includes(s.toLowerCase());
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris', acceptDownloads: true, hasTouch: true });
+// Taille d'écran : 390×844 (iPhone 14) par défaut ; VIEWPORT=360x740 pour un petit Android
+const [VW, VH] = (process.env.VIEWPORT || '390x844').split('x').map(Number);
+const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris', acceptDownloads: true, hasTouch: true });
 // Toute requête vers un domaine extérieur est bloquée : l'application ne doit dépendre d'aucun CDN.
 const external = [];
 await ctx.route(/^https?:\/\/(?!localhost)/, (r) => { external.push(r.request().url()); r.abort(); });
@@ -46,7 +48,13 @@ const EXPECTED = /mot de passe incorrect/i; // erreurs volontairement provoquée
 page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) errors.push('console: ' + m.text()); });
 const URL0 = 'http://localhost:8765/';
 const go = async (hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(250); };
-const shot = (n) => page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: false });
+const overflow = [];
+const shot = async (n) => {
+  // aucun écran ne doit déborder horizontalement (contenu coupé sur petit téléphone)
+  const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth).catch(() => 0);
+  if (o > 1) overflow.push(`${n} (+${o}px)`);
+  return page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: false });
+};
 const text = async () => (await page.locator('#app').innerText()).toLowerCase();
 const toastText = async () => (await page.locator('.toast').first().innerText().catch(() => ''));
 
@@ -436,6 +444,7 @@ await t('client : suppression du compte (copie téléchargée, confirmation SUPP
   expect(await has('Client') || await has('Chauffeur'), 'pas revenu à l\'accueil');
 });
 await t('aucune requête vers un service extérieur (CDN)', async () => { expect(!external.length, external.slice(0, 3).join(' | ')); });
+await t('aucun écran ne déborde en largeur', async () => { expect(!overflow.length, overflow.join(', ')); });
 await t('aucune erreur JavaScript', async () => { expect(!errors.length, errors.slice(0, 3).join(' | ')); });
 
 await browser.close(); server.close();
