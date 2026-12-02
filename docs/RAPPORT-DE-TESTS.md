@@ -41,3 +41,22 @@ Matériel : 1 Android (Chrome) et 1 iPhone (Safari, iOS 16.4 ou plus). Compte ch
 | 13 | Course terminée → facture → PDF, Factur-X, Envoyer | Fichiers lisibles sur le téléphone |
 | 14 | 1 h avant une course acceptée | Rappel reçu par le client et le chauffeur |
 | 15 | Client de test : Mes données › Supprimer mon compte | Copie téléchargée, compte supprimé, chauffeur garde l'historique anonymisé |
+
+## Résultats sur appareil réel — Android (Samsung, Chrome), 2 décembre 2026
+
+| # | Étape | Résultat |
+|---|---|---|
+| 1 | Installation (icône, plein écran) | ✅ |
+| 2 | Activation des notifications | ✅ |
+| 5 | Notification « Nouvelle demande de course », écran verrouillé | ✅ |
+| 7 | Notification de message client → chauffeur | ✅ (premier envoi de la journée perdu : délai porté à 30 s, migration 011) |
+| 9 | Bon de réservation : 7 mentions, PDF | ✅ (ligne « Véhicule » vide masquée en 1.8.2) |
+| 10 | SOS : secours, alerte avec position, SMS prérempli aux contacts de confiance | ✅ |
+| 11 | Traitement de l'alerte par l'administrateur, consultation journalisée | ✅ |
+| 12 | Devis numéroté, accepté par le client → demande de course + notification | ✅ |
+| 13 | Facture : brouillon vérifié (émission non faite pour ne pas créer de fausse facture) | ✅ |
+| 15 | Suppression de compte (compte jetable) | ✅ |
+| — | Sauvegarde nocturne chiffrée (GitHub Actions) | ✅ première sauvegarde 345 Ko |
+
+Corrigé pendant les tests : heure proposée dans le passé entre xx h 26 et xx h 30 (1.8.3).
+Restent : iPhone (Safari), rappel 1 h avant une course (automatique), notification client (nécessite un 2e téléphone).
