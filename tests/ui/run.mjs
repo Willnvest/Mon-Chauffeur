@@ -349,6 +349,15 @@ await t('admin : alerte SOS traitée, position affichée seulement sur demande (
   await page.waitForSelector('text=Enregistré');
   expect(await page.evaluate(() => window.__MOCK_DB__.alerts.at(-1).status) === 'resolved', 'statut non enregistré'); await shot('31-incident');
 });
+await t('application Android : bulle flottante proposée dans l\'application native', async () => {
+  await page.evaluate(() => localStorage.removeItem('nativeApp'));
+  await go('/chauffeur/plus'); await page.waitForTimeout(300);
+  expect(!(await page.$('a[href="monchauffeur://bulle"]')), 'bulle proposée hors application native');
+  await page.evaluate(async () => { history.replaceState(null, '', location.pathname + '?app=android#/chauffeur'); (await import('./js/lib/native.js')).detectNative(); });
+  await go('/chauffeur/plus'); await page.waitForSelector('a[href="monchauffeur://bulle"]');
+  expect(!page.url().includes('app=android'), 'adresse non nettoyée : ' + page.url());
+  await shot('37-bulle'); await page.evaluate(() => localStorage.removeItem('nativeApp'));
+});
 await t('déconnexion', async () => {
   await go('/chauffeur/plus'); await page.click('#out'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(300);
   expect((await has('Je suis client')), 'pas revenu à l\'accueil');

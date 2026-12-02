@@ -3,7 +3,7 @@
 export const SUPABASE_URL = 'https://afzhwaezrxfiyqbevzqz.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_pHc8Mo0XIoOtBQwhHhnsyg_Da1EKnYM';
 export const APP_NAME = 'Mon Chauffeur';
-export const APP_VERSION = '1.8.3';
+export const APP_VERSION = '1.9.0';
 // Adresse publique de l'application (utilisée dans les QR codes)
 export const PUBLIC_URL = location.origin + location.pathname.replace(/index\.html$/, '');
 

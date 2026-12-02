@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Petite icône blanche des notifications : voiture -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M5,11l1.5,-4.5h11L19,11M17.5,16a1.5,1.5 0,1 1,0 -3a1.5,1.5 0,0 1,0 3M6.5,16a1.5,1.5 0,1 1,0 -3a1.5,1.5 0,0 1,0 3M18.9,6c-0.2,-0.6 -0.8,-1 -1.4,-1h-11c-0.7,0 -1.2,0.4 -1.4,1L3,12v8a1,1 0,0 0,1 1h1a1,1 0,0 0,1 -1v-1h12v1a1,1 0,0 0,1 1h1a1,1 0,0 0,1 -1v-8l-2.1,-6z"/>
+</vector>

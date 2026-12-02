@@ -8,6 +8,7 @@ import { PUBLIC_URL, APP_VERSION } from '../config.js';
 import { ensurePush } from '../lib/push.js';
 import { sosSheet, reportSheet, toggleBlock } from './safety.js';
 import { priceHelper } from './pro.js';
+import { isNativeAndroid, isAndroidBrowser, APK_URL } from '../lib/native.js';
 
 export const driverLink = (code) => `${PUBLIC_URL}#/d/${code}`;
 
@@ -324,6 +325,8 @@ export async function more({ root, state, api }) {
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}
       ${item('#/securite', 'shield', 'Sécurité', 'SOS, contacts de confiance, signalements')}
+      ${isNativeAndroid() ? h`<a class="item chev" href="monchauffeur://bulle"><span class="avatar tone-2" style="width:38px;height:38px">🫧</span><div class="grow"><b>Bulle flottante</b><div class="small muted">Accès rapide par-dessus vos autres applis</div></div></a>`
+        : isAndroidBrowser() ? h`<a class="item chev" href="#/application-android"><span class="avatar tone-2" style="width:38px;height:38px">📲</span><div class="grow"><b>Application Android</b><div class="small muted">Avec bulle flottante, comme Uber</div></div></a>` : ''}
       ${item('#/chauffeur/sauvegarde', 'download', 'Mes données', 'Copie de sauvegarde, suppression du compte')}
       <button class="item" id="notif"><span class="avatar tone-2" style="width:38px;height:38px">🔔</span><div class="grow"><b>Notifications</b>
         <div class="small muted" data-notif-state>${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
@@ -529,4 +532,19 @@ export async function qrPng(link, title, subtitle, color = '#0f1729') {
   g.font = '44px -apple-system, Roboto, Arial, sans-serif'; g.fillText(subtitle, W / 2, 1270);
   g.font = '32px -apple-system, Roboto, Arial, sans-serif'; g.globalAlpha = .7; g.fillText(link.replace(/^https?:\/\//, ''), W / 2, 1360);
   return new Promise((r) => c.toBlob(r, 'image/png'));
+}
+
+// Page de téléchargement de l'application Android (bulle flottante)
+export function androidApp(ctx) {
+  mount(ctx.root, h`<div class="screen no-tabs">${topbar('Application Android')}
+    <div class="card"><b>Mon Chauffeur pour Android</b><p class="small">La même application, avec en plus une <b>bulle flottante</b> : elle reste visible par-dessus le GPS ou la musique, touchez-la pour revenir à vos courses.</p>
+      <a class="btn" href="${APK_URL}">${icon('download', 18)} Télécharger l'application</a></div>
+    <div class="card small"><b>Installation (1 minute)</b><ol class="steps">
+      <li>Touchez « Télécharger », puis ouvrez le fichier <b>MonChauffeur.apk</b>.</li>
+      <li>Si Android le demande, autorisez Chrome à <b>installer des applications inconnues</b>, puis touchez <b>Installer</b>.</li>
+      <li>Ouvrez Mon Chauffeur depuis sa nouvelle icône et reconnectez-vous une fois.</li>
+      <li>Plus › <b>Bulle flottante</b> › Activer, puis autorisez « Afficher par-dessus les autres applications ».</li>
+      <li>Vous pouvez ensuite supprimer l'ancienne icône installée depuis Chrome.</li></ol></div>
+    <p class="hint">L'application vient directement de Mon Chauffeur (hors Google Play) : c'est pourquoi Android affiche un avertissement.</p>
+  </div>`);
 }

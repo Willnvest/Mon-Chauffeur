@@ -1,0 +1,40 @@
+# Application Android (avec bulle flottante) fabriquée automatiquement et gratuitement.
+# Secrets requis : ANDROID_KEYSTORE_B64 (clé de signature en base64) et ANDROID_KEYSTORE_PASSWORD.
+# Résultat : https://github.com/Willnvest/Mon-Chauffeur/releases/latest/download/MonChauffeur.apk
+name: Application Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Vérifier la clé de signature
+        env: { K: '${{ secrets.ANDROID_KEYSTORE_B64 }}', P: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
+        run: |
+          if [ -z "$K" ] || [ -z "$P" ]; then echo "::error::Secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD absents"; exit 1; fi
+          echo "$K" | base64 -d > "$RUNNER_TEMP/monchauffeur.jks"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Fabriquer l'APK signé
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/monchauffeur.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle -p android assembleRelease --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/release/app-release.apk MonChauffeur.apk
+          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner" verify --print-certs MonChauffeur.apk | grep -i sha-256
+      - name: Publier (lien de téléchargement fixe)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          TAG="android-1.0.${{ github.run_number }}"
+          gh release create "$TAG" MonChauffeur.apk --title "Mon Chauffeur Android 1.0.${{ github.run_number }}" \
+            --notes "Application Android avec bulle flottante. Installer : télécharger MonChauffeur.apk sur le téléphone." --latest

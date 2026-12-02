@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+def appVersion = (System.getenv('APP_VERSION_CODE') ?: '1') as int
+
+android {
+    namespace 'io.github.willnvest.monchauffeur'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.willnvest.monchauffeur'
+        minSdk 24
+        targetSdk 34
+        versionCode appVersion
+        versionName "1.0.${appVersion}"
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'absent.jks')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias 'monchauffeur'
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'androidx.core:core:1.13.1'
+}

@@ -16,6 +16,7 @@ import * as pro from './views/pro.js';
 import * as legal from './views/legal.js';
 import { ownerInitPush, ensurePush, pushActive } from './lib/push.js';
 import { initInstall } from './lib/install.js';
+import { detectNative, isNativeAndroid } from './lib/native.js';
 
 const root = document.getElementById('app');
 const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
@@ -40,7 +41,7 @@ const ROUTES = [
   ['/client/trajet/:id', client.trip, 'client'], ['/client/messages', shared.conversations, 'client'],
   ['/client/profil', client.profile, 'client'], ['/client/ajouter', client.addDriver, 'client'],
   ['/client/facture/:id', billing.view, 'client'], ['/client/sauvegarde', shared.backup, 'client'],
-  ['/chauffeur/tarifs', pro.pricingGrid, 'driver'], ['/chauffeur/devis', pro.quotes, 'driver'], ['/chauffeur/devis/:id', pro.quoteEditor, 'driver'],
+  ['/application-android', driver.androidApp, 'driver'], ['/chauffeur/tarifs', pro.pricingGrid, 'driver'], ['/chauffeur/devis', pro.quotes, 'driver'], ['/chauffeur/devis/:id', pro.quoteEditor, 'driver'],
   ['/chauffeur/fidelite', pro.loyalty, 'driver'], ['/chauffeur/page-pro', pro.proPageSettings, 'driver'], ['/client/devis/:id', pro.clientQuote, 'client'],
   ['/chauffeur/documents', documents.driverDocuments, 'driver'], ['/chauffeur/bon/:id', slip.driverSlip, 'driver'],
   // commun
@@ -277,5 +278,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.hash) location.hash = e.data.hash; });
 }
 
-initInstall();
+detectNative();
+if (!isNativeAndroid()) initInstall();
 boot();
