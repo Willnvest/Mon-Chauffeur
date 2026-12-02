@@ -263,7 +263,7 @@ export function createBackend() {
       if (!data.session) throw new Error('Connexion requise');
       let r;
       try {
-        r = await fetch(`${SUPABASE_URL}/functions/v1/paiement`, { method: 'POST',
+        r = await fetch(`${SUPABASE_URL}/functions/v1/paiements`, { method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${data.session.access_token}` },
           body: JSON.stringify({ action, return_url: location.origin + location.pathname, ...extra }) });
       } catch { throw new Error('Paiement injoignable : vérifiez votre connexion.'); }

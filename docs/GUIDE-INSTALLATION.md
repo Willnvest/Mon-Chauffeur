@@ -62,9 +62,9 @@ Voir `docs/SAUVEGARDE-ET-MISES-A-JOUR.md`.
 ## Paiement des formules (Stripe)
 
 1. SQL Editor : exécuter `supabase/migrations/20261202000012_paiement.sql` (résultat « MISE A JOUR 012 OK » ; peut être relancé sans risque).
-2. Edge Functions › Deploy a new function › Via Editor : nom **paiement**, coller `supabase/functions/paiement/index.ts`, Deploy, puis désactiver la vérification JWT (la fonction vérifie elle-même l'utilisateur et la signature de Stripe).
+2. Edge Functions › Deploy a new function › Via Editor : nom **paiements**, coller `supabase/functions/paiement/index.ts`, Deploy, puis désactiver la vérification JWT (la fonction vérifie elle-même l'utilisateur et la signature de Stripe).
 3. Stripe (mode test d'abord) : Développeurs › Clés API › copier la clé secrète `sk_test_…`.
-4. Stripe › Webhooks › Ajouter une destination : adresse `https://afzhwaezrxfiyqbevzqz.supabase.co/functions/v1/paiement`, événements `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `customer.subscription.deleted` ; copier le secret de signature `whsec_…`.
+4. Stripe › Webhooks › Ajouter une destination : adresse `https://afzhwaezrxfiyqbevzqz.supabase.co/functions/v1/paiements`, événements `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `customer.subscription.deleted` ; copier le secret de signature `whsec_…`.
 5. Supabase › Edge Functions › Secrets : `STRIPE_SECRET_KEY` = clé `sk_…`, `STRIPE_WEBHOOK_SECRET` = secret `whsec_…`.
 6. Stripe › Paramètres › Portail client : enregistrer (active « Gérer mon abonnement »).
 7. Centre de tarification : activer la facturation des formules à vendre. Tester avec la carte 4242 4242 4242 4242.
