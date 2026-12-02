@@ -21,4 +21,5 @@ exception when others then
   raise warning 'Notification non envoyée : %', sqlerrm;
 end $$;
 revoke all on function public.push_send(uuid, text, text, text) from public, anon, authenticated;
-insert into public.schema_version (version, description) values ('20261202000011', 'Notifications : délai d''envoi 30 s');
+insert into public.schema_version (version, description) values ('20261202000011', 'Notifications : délai d''envoi 30 s') on conflict do nothing;
+select 'MISE A JOUR 011 OK' as resultat, (select count(*) from public.schema_version) as versions;
