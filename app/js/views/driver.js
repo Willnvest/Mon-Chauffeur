@@ -7,6 +7,7 @@ import { qrSvg } from '../lib/qr.js';
 import { PUBLIC_URL, APP_VERSION } from '../config.js';
 import { ensurePush } from '../lib/push.js';
 import { sosSheet, reportSheet, toggleBlock } from './safety.js';
+import { priceHelper } from './pro.js';
 
 export const driverLink = (code) => `${PUBLIC_URL}#/d/${code}`;
 
@@ -123,6 +124,7 @@ export async function request(ctx) {
         ${b.driver_message ? h`<p class="small muted" style="margin-bottom:0">Votre réponse : ${b.driver_message}</p>` : ''}
       </div>
       ${['accepted', 'in_progress', 'completed'].includes(st) ? h`<a class="btn ghost small" style="width:100%;margin-top:12px" href="#/chauffeur/bon/${b.id}">${icon('doc', 18)} Bon de réservation</a>` : ''}
+      <div id="loyal"></div>
       ${['accepted', 'in_progress'].includes(st) ? h`<button class="btn sos" id="sos" style="margin-top:12px">🚨 SOS</button>` : ''}
       ${b.client_id ? h`<div class="center" style="margin-top:6px"><button class="link small" id="report">Signaler un problème avec ce client</button></div>` : ''}
       ${!b.client_id ? '' : (b.client_phone || c.phone) ? h`<div class="btn-row" style="margin-top:12px">
@@ -132,6 +134,13 @@ export async function request(ctx) {
       <div style="height:150px"></div>
       <div class="sticky-actions" id="actions"></div></div>`);
 
+    if (b.client_id && ['accepted', 'in_progress'].includes(st)) api.loyaltyStatus(ctx.state.profile.id, b.client_id).then((ls) => {
+      if (!ls?.reward_available || !ctx.isCurrent() || (b.driver_message || '').includes('Récompense fidélité')) return;
+      const el = root.querySelector('#loyal'); if (!el) return;
+      mount(el, h`<div class="card lime"><b>🎁 Récompense fidélité disponible</b><div class="small">${ls.reward_type === 'percent' ? `${Number(ls.reward_value)} %` : eur(ls.reward_value)} de réduction pour ce client.</div>
+        <button class="btn small" id="redeem" style="margin-top:8px">Appliquer sur cette course</button></div>`);
+      el.querySelector('#redeem').onclick = (e) => busy(e.target, async () => { const d = await api.redeemLoyalty(b.id); toast(`Réduction de ${eur(d)} appliquée`); draw(); });
+    });
     root.querySelector('#sos')?.addEventListener('click', () => sosSheet(api, b, `Course avec le client ${fullName(c)}, départ ${b.pickup_address}`));
     root.querySelector('#report')?.addEventListener('click', () => reportSheet(api, b.client_id, fullName(c), b.id));
     const actions = root.querySelector('#actions');
@@ -145,8 +154,11 @@ export async function request(ctx) {
             ${conflicts.map((o) => h`<div class="small">${time(o.pickup_at)} · ${o.pickup_address}</div>`)}</div>` : ''}
           <label class="field" style="margin-top:14px"><span>Prix TTC annoncé au client (€)</span>
             <input class="input" id="price" type="number" inputmode="decimal" min="0" step="0.5" value="${b.price ?? ''}" placeholder="Ex. 35"></label>
+          <div id="helper"></div>
           <label class="field"><span>Message au client (facultatif)</span><input class="input" id="msg" maxlength="500" placeholder="Je serai devant l'entrée"></label>
           <button class="btn" id="ok">Confirmer</button>`);
+        const helper = s.el.querySelector('#helper'); helper.dataset.at = b.pickup_at;
+        priceHelper(api, helper, (p) => { s.el.querySelector('#price').value = p; });
         s.el.querySelector('#ok').onclick = (e) => busy(e.target, async () => {
           const price = s.el.querySelector('#price').value;
           await api.updateBooking(b.id, { status: 'accepted', price: price === '' ? null : Number(price), driver_message: s.el.querySelector('#msg').value || null });
@@ -303,6 +315,11 @@ export async function more({ root, state, api }) {
       ${item('#/chauffeur/depenses', 'plus', 'Dépenses & recettes', 'Carburant, péages, courses hors application…')}
       ${item('#/chauffeur/factures', 'doc', 'Factures & avoirs')}
       ${item('#/chauffeur/courses', 'route', 'Historique des courses')}</div>
+    <div class="section-title">Outils pro</div>
+    <div class="list">${item('#/chauffeur/tarifs', 'euro', 'Mes tarifs', 'Grille, forfaits, simulateur')}
+      ${item('#/chauffeur/devis', 'doc', 'Devis', 'Prix fermes acceptés en un geste')}
+      ${item('#/chauffeur/fidelite', 'star', 'Fidélité', 'Récompensez vos clients réguliers')}
+      ${item('#/chauffeur/page-pro', 'share', 'Page professionnelle', 'Votre vitrine en ligne')}</div>
     <div class="section-title">Compte</div>
     <div class="list">${item('#/chauffeur/legal', 'doc', 'Informations légales & facturation', 'SIRET, carte VTC, TVA')}
       ${item('#/chauffeur/documents', 'doc', 'Mes documents professionnels', 'Carte VTC, permis, assurance…')}

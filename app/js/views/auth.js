@@ -1,4 +1,5 @@
 // Accueil public, connexion, inscription, carte chauffeur (QR code)
+import { proPageBlock } from './pro.js';
 import { h, raw, mount, busy, toast, formData, avatar, icon, sheet } from '../ui.js';
 import { STATUS_LABEL } from '../lib/format.js';
 import { APP_NAME } from '../config.js';
@@ -113,7 +114,7 @@ export async function newPassword({ root, api, go, home }) {
 /** Page ouverte par le QR code du chauffeur (accessible sans compte) */
 export async function driverCardPublic({ root, api, params, state, go }) {
   const code = params.code.toUpperCase();
-  const d = await api.getDriverCard(code);
+  const [d, proPage] = await Promise.all([api.getDriverCard(code), api.getDriverProPage(code).catch(() => null)]);
   if (!d) {
     mount(root, h`<div class="screen no-tabs"><div class="card center" style="margin-top:40px"><h2>Chauffeur introuvable</h2>
       <p class="muted">Ce QR code ne correspond à aucun chauffeur.</p><a class="btn" href="#/">Accueil</a></div></div>`);
@@ -139,6 +140,7 @@ export async function driverCardPublic({ root, api, params, state, go }) {
       ${d.languages?.length || d.amenities?.length ? h`<div class="card">
         ${d.languages?.length ? h`<div class="small muted">Langues : ${d.languages.join(', ')}</div>` : ''}
         ${d.amenities?.length ? h`<div class="chips" style="margin-top:10px">${d.amenities.map((a) => h`<span class="chip">${a}</span>`)}</div>` : ''}</div>` : ''}
+      ${proPageBlock(proPage)}
     </div>
     <div style="height:110px"></div>
     <div class="sticky-actions col">

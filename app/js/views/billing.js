@@ -3,6 +3,7 @@ import { h, raw, mount, busy, toast, icon, topbar, sheet, formData, confirmSheet
 import { eur, dateShort, isoDate } from '../lib/format.js';
 import { computeTotals, lineTotal, validateForIssue, htFromTtc } from '../lib/invoice.js';
 import { invoicePdf } from '../lib/pdf.js';
+import { facturxXml, facturxPdf } from '../lib/facturx.js';
 import { xlsx, getJSZip, getPDFLib } from '../lib/xlsx.js';
 
 const PAY = { especes: 'Espèces', carte: 'Carte bancaire', virement: 'Virement', autre: 'Autre' };
@@ -228,12 +229,27 @@ export async function editor(ctx) {
       ${inv.kind === 'invoice' ? h`<div class="btn-row" style="margin-top:8px">
         <button class="btn ghost" id="paid">${inv.paid_at ? 'Annuler le paiement' : '✓ Marquer payée'}</button>
         <button class="btn ghost" id="credit">Établir un avoir</button></div>` : ''}
+      <details class="card flat" style="margin-top:8px"><summary class="small"><b>Facture électronique (Factur-X)</b></summary>
+        <p class="small muted">Format européen accepté par les plateformes de facturation électronique (obligatoire entre professionnels à partir de 2026-2027).
+        Le PDF contient le fichier de données ; le fichier XML seul peut aussi être déposé sur votre plateforme.</p>
+        <div class="btn-row"><button class="btn ghost small" id="fx-pdf">PDF Factur-X</button><button class="btn ghost small" id="fx-xml">Fichier XML</button></div></details>
       <div class="banner info" style="margin-top:12px">Document définitif : il ne peut plus être modifié ni supprimé. Pour corriger une erreur, établissez un avoir puis une nouvelle facture.</div>
 
       ${events.length ? h`<div class="section-title">Historique</div><div class="card">${events.map((ev) => h`<div class="row between small" style="padding:4px 0">
         <span>${EV[ev.event] || ev.event}</span><span class="muted">${new Date(ev.at).toLocaleString('fr-FR')}</span></div>`)}</div>` : ''}
     </div>`);
     root.querySelector('#pdf').onclick = (e) => busy(e.target, async () => download(fileName(inv), await pdfBlob(inv, lines, { original })));
+    const fxAllowed = async () => { const a = await api.serviceAccess('einvoicing'); if (!a.available) throw new Error('La facture électronique fait partie d\'une formule : contactez l\'équipe.'); };
+    root.querySelector('#fx-xml').onclick = (e) => busy(e.target, async () => {
+      await fxAllowed();
+      download(`${fileName(inv).replace(/\.pdf$/, '')}-factur-x.xml`, new Blob([facturxXml(inv, lines, { original })], { type: 'application/xml' }));
+    });
+    root.querySelector('#fx-pdf').onclick = (e) => busy(e.target, async () => {
+      await fxAllowed();
+      const PDFLib = await getPDFLib();
+      const base = await invoicePdf(PDFLib, inv, lines, { original });
+      download(fileName(inv).replace(/\.pdf$/, '-factur-x.pdf'), new Blob([await facturxPdf(PDFLib, base, facturxXml(inv, lines, { original }), inv)], { type: 'application/pdf' }));
+    });
     root.querySelector('#send').onclick = (e) => busy(e.target, async () => {
       const blob = await pdfBlob(inv, lines, { original });
       const shared = await sharePdf(inv, blob, `Bonjour, veuillez trouver ci-joint ${inv.kind === 'credit_note' ? "l'avoir" : 'la facture'} ${inv.number}. Merci !`);

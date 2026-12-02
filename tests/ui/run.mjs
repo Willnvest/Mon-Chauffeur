@@ -2,7 +2,7 @@
 // avec le faux serveur en mémoire (tests/ui/mock-backend.js).
 // Usage : node tests/ui/run.mjs   (captures d'écran dans /tmp/ui-shots)
 import { createRequire } from 'module';
-import { readFileSync, mkdirSync, statSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync } from 'fs';
 import { createServer } from 'http';
 import { extname, join, resolve } from 'path';
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= '/opt/pw-browsers';
@@ -141,6 +141,16 @@ await t('facture : PDF téléchargé', async () => {
   const path = await dl.path(); const head = readFileSync(path).subarray(0, 5).toString();
   expect(head === '%PDF-', 'fichier non PDF'); expect(dl.suggestedFilename().endsWith('.pdf'), 'nom incorrect');
 });
+await t('facture électronique : XML Factur-X et PDF avec XML intégré', async () => {
+  await page.click('summary:has-text("Facture électronique")');
+  const [x] = await Promise.all([page.waitForEvent('download'), page.click('#fx-xml')]);
+  const xml = readFileSync(await x.path(), 'utf8');
+  expect(xml.includes('urn:factur-x.eu:1p0:basic') && xml.includes('<ram:TypeCode>380</ram:TypeCode>'), 'XML Factur-X invalide');
+  writeFileSync('/tmp/ui-facturx.xml', xml);
+  const [p] = await Promise.all([page.waitForEvent('download'), page.click('#fx-pdf')]);
+  const pdf = readFileSync(await p.path()); writeFileSync('/tmp/ui-facturx.pdf', pdf);
+  expect(pdf.subarray(0, 5).toString() === '%PDF-' && pdf.includes(Buffer.from('factur-x.xml')), 'PDF sans XML intégré');
+});
 await t('facture : marquer payée puis avoir', async () => {
   await page.click('#paid'); await page.click('.sheet button[type=submit]'); await page.waitForTimeout(250);
   expect((await has('Payée')), 'paiement non enregistré');
@@ -232,6 +242,33 @@ await t('documents : fichier non accepté refusé', async () => {
   await page.click('.sheet button[type=submit]'); await page.waitForTimeout(200);
   expect((await toastText()).includes('Format'), 'format accepté'); await page.keyboard.press('Escape');
   await page.locator('.modal-back').click({ position: { x: 5, y: 5 } }).catch(() => {});
+});
+await t('outils pro : grille tarifaire, simulateur et forfait', async () => {
+  await go('/chauffeur/tarifs'); await page.waitForSelector('#grid');
+  for (const [k, v] of [['base_fare', '5'], ['per_km', '1,8'], ['per_min', '0,4'], ['minimum_fare', '15']]) await page.fill(`#grid [name=${k}]`, v);
+  await page.click('#grid button'); await page.waitForSelector('text=Grille enregistrée');
+  await page.fill('#km', '20'); await page.fill('#min', '25');
+  expect(await has('51,00'), 'simulateur : 5 + 36 + 10 = 51 € attendu');
+  await page.fill('#flat [name=label]', 'Gare → Aéroport'); await page.fill('#flat [name=price]', '60'); await page.click('#flat button');
+  await page.waitForSelector('text=Gare → Aéroport'); await shot('32-tarifs');
+});
+await t('outils pro : devis envoyé à un client (numéroté)', async () => {
+  await go('/chauffeur/devis/nouveau'); await page.waitForSelector('#f');
+  await page.selectOption('#f [name=client_id]', { index: 1 });
+  await page.fill('#f [name=pickup_address]', 'Hôtel Intercontinental'); await page.fill('#f [name=dropoff_address]', 'Aéroport Marseille');
+  await page.click('summary:has-text("Calculer avec mes tarifs")'); await page.click('[data-p="60"]');
+  expect(await page.inputValue('#f [name=amount_ttc]') === '60', 'forfait non repris');
+  await page.click('#f button[value=send]'); await page.waitForSelector('text=/Devis D-2026-0001 envoyé/');
+  expect(await page.evaluate(() => window.__MOCK_DB__.quotes[0].status) === 'sent', 'devis non envoyé'); await shot('33-devis');
+});
+await t('outils pro : fidélité et page professionnelle', async () => {
+  await go('/chauffeur/fidelite'); await page.waitForSelector('#f');
+  await page.check('#f [name=enabled]'); await page.fill('#f [name=rides]', '5'); await page.click('#f button'); await page.waitForSelector('text=Programme enregistré');
+  await go('/chauffeur/page-pro'); await page.waitForSelector('#f');
+  await page.check('#f [name=on]'); await page.check('#f [name=prices]'); await page.fill('#f [name=zone]', 'Marseille et aéroport'); await page.click('#f button');
+  await page.waitForSelector('text=Page enregistrée');
+  await page.click('a:has-text("Aperçu")'); await page.waitForFunction(() => location.hash.startsWith('#/d/')); await page.waitForSelector('.section-title:has-text("Forfaits")');
+  expect(await has('Marseille et aéroport'), 'zone absente : ' + (await text()).slice(0, 700)); expect(await has('Gare → Aéroport'), 'forfait absent : ' + (await text()).slice(0, 600)); await shot('34-page-pro');
 });
 await t('admin : entrée « Administration » visible pour l\'administrateur', async () => {
   await go('/chauffeur/plus'); expect(await has('Administration'), 'entrée absente');
@@ -354,6 +391,17 @@ await t('client : écrire au chauffeur', async () => {
   await go('/client/messages'); await page.waitForTimeout(250); await page.click('a.item[href^="#/chat/"]'); await page.waitForSelector('#t');
   await page.fill('#t', 'Merci pour la course !'); await page.click('.composer button'); await page.waitForTimeout(300);
   expect((await has('Merci pour la course')), 'message client absent');
+});
+await t('client : devis reçu puis accepté → demande de course', async () => {
+  await page.evaluate(() => { const db = window.__MOCK_DB__; const me = localStorage.getItem('mockUid');
+    db.contacts.filter((c) => c.client_id === me).forEach(() => {});
+    db.quotes.push({ id: 'q-test', driver_id: db.drivers[0].id, client_id: me, status: 'sent', number: 'D-2026-0009', client_name: 'Nina', amount_ttc: 85,
+      pickup_address: 'Vieux-Port', dropoff_address: 'Cassis', pickup_at: new Date(Date.now() + 5 * 864e5).toISOString(), passengers: 2, luggage: 1, valid_until: '2099-01-01', sent_at: new Date().toISOString() }); });
+  await go('/client/trajets'); await page.waitForSelector('text=Devis à accepter'); await page.click('a[href="#/client/devis/q-test"]');
+  await page.waitForSelector('#yes'); await shot('35-devis-client'); await page.click('#yes'); await page.fill('#ph', '0612121212'); await page.click('#ok');
+  await page.waitForSelector('text=Devis accepté');
+  const st = await page.evaluate(() => { const db = window.__MOCK_DB__; const q = db.quotes.find((x) => x.id === 'q-test'); const b = db.bookings.find((x) => x.id === q.booking_id); return [q.status, b?.price, b?.status]; });
+  expect(st[0] === 'accepted' && st[1] === 85 && st[2] === 'pending', 'devis non transformé en demande : ' + st);
 });
 await t('client : profil', async () => {
   await go('/client/profil'); await page.waitForTimeout(250); expect(await page.inputValue('[name=first_name]') === 'Nina', 'profil absent'); await shot('20-client-profil');

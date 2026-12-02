@@ -4,6 +4,7 @@ import { h, raw, mount, busy, toast, formData, avatar, icon, tabbar, topbar, emp
 import { eur, dateTime, time, relativeDay, addDays, startOfDay, isoDate, STATUS_LABEL, BOOKING_LABEL, dateLong } from '../lib/format.js';
 import { bookingRow, askNotifications } from './driver.js';
 import { sosSheet, reportSheet, toggleBlock } from './safety.js';
+import { loyaltyCard } from './pro.js';
 import { APP_VERSION } from '../config.js';
 
 // ---------------------------------------------------------------- Mes chauffeurs (écran 1)
@@ -110,6 +111,7 @@ export async function driverProfile(ctx) {
         <div class="small muted">${[veh, d.vehicle_color, d.vehicle_seats && d.vehicle_seats + ' places', d.show_plate && d.vehicle_plate].filter(Boolean).join(' · ')}</div></div></div>
         ${d.vehicle_photo_url ? h`<img class="vehicle-photo" style="margin-top:12px" src="${d.vehicle_photo_url}" alt="Véhicule">` : ''}
         ${d.languages?.length ? h`<p class="small muted" style="margin:10px 0 0">Langues parlées : ${d.languages.join(', ')}</p>` : ''}</div>` : ''}
+      <div id="loyal"></div>
       ${d.bio ? h`<div class="card"><p style="margin:0">${d.bio}</p></div>` : ''}
       ${d.amenities?.length ? h`<div class="section-title">À bord</div><div class="chips">${d.amenities.map((a) => h`<span class="chip">${a}</span>`)}</div>` : ''}
       <div class="section-title">Disponibilités annoncées (7 jours)</div>
@@ -128,6 +130,7 @@ export async function driverProfile(ctx) {
     root.querySelector('#fav').style.color = v ? '#c8f04a' : '#fff'; toast(v ? 'Ajouté aux favoris' : 'Retiré des favoris');
   });
   root.querySelector('#report').onclick = () => reportSheet(api, d.id, shortName(p));
+  api.loyaltyStatus(d.id, state.profile.id).then((ls) => { const el = root.querySelector('#loyal'); if (el && ctx.isCurrent()) mount(el, loyaltyCard(ls)); });
   root.querySelector('#block').onclick = () => toggleBlock(api, state.profile.id, d.id, 'client', !!ct?.blocked_by_client, p.first_name, () => location.reload());
   root.querySelector('#rm').onclick = async () => {
     if (!(await confirmSheet('Retirer ce chauffeur ?', `${p.first_name} n'apparaîtra plus dans vos chauffeurs. Votre historique est conservé. Vous pourrez le rajouter en scannant son QR code.`, { ok: 'Retirer', danger: true }))) return;
@@ -190,7 +193,8 @@ export async function book(ctx) {
 // ---------------------------------------------------------------- Mes trajets
 export async function trips(ctx) {
   const { api, root, state } = ctx;
-  const all = await api.listBookings();
+  const [all, quotes] = await Promise.all([api.listBookings(), api.listQuotes().catch(() => [])]);
+  const openQuotes = quotes.filter((q) => q.status === 'sent');
   let tab = 'next';
   const draw = () => {
     const now = Date.now();
@@ -200,6 +204,8 @@ export async function trips(ctx) {
     mount(root, h`<div class="screen"><div class="topbar"><h1>Mes trajets</h1></div>
       <div class="seg" style="margin-bottom:14px"><button data-t="next" class="${tab === 'next' ? 'on' : ''}">À venir (${next.length})</button>
         <button data-t="past" class="${tab === 'past' ? 'on' : ''}">Historique (${past.length})</button></div>
+      ${openQuotes.length ? h`<div class="section-title">Devis à accepter</div><div class="list" style="margin-bottom:14px">${openQuotes.map((q) => h`<a class="item chev" href="#/client/devis/${q.id}">📝<div class="grow">
+        <b>${q.number} · ${eur(q.amount_ttc)}</b><div class="small muted ellipsis">${q.pickup_address} → ${q.dropoff_address}</div></div></a>`)}</div>` : ''}
       ${rows.length ? h`<div class="list">${rows.map((b) => bookingRow(b, { as: 'client' }))}</div>`
         : empty(tab === 'next' ? '🗓️' : '🧾', tab === 'next' ? 'Aucun trajet prévu' : 'Aucun trajet passé', tab === 'next' ? 'Réservez un de vos chauffeurs depuis l\'onglet Chauffeurs.' : '')}
     </div>${tabbar('client', 'trajets', state.badges)}`);

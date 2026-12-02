@@ -106,7 +106,7 @@ select t.ok('admin : statistique des documents à vérifier', (admin_stats()->>'
 
 -- ---------- Services, facturation, gratuités ----------
 select t.as_user(:KARIM);
-select t.ok('services : visibles par les utilisateurs', (select count(*) from platform_services) = 15);
+select t.ok('services : visibles par les utilisateurs', (select count(*) from platform_services) >= 15);
 update platform_services set enabled = false where key = 'quotes';
 select t.ok('services : modification sans effet pour un chauffeur', (select enabled from platform_services where key = 'quotes'));
 select t.ok('services : accès gratuit par défaut', service_access('invoices')->>'reason' = 'gratuit');

@@ -224,7 +224,8 @@ export function createBackend() {
         expenses: `driver_id.eq.${u}`, revenues: `driver_id.eq.${u}`,
         invoices: `driver_id.eq.${u},client_profile_id.eq.${u}`, driver_documents: `driver_id.eq.${u}`,
         entitlements: `user_id.eq.${u}`, trusted_contacts: `user_id.eq.${u}`, reports: `reporter_id.eq.${u}`,
-        safety_alerts: `user_id.eq.${u}`,
+        safety_alerts: `user_id.eq.${u}`, quotes: `driver_id.eq.${u},client_id.eq.${u}`, driver_pricing: `driver_id.eq.${u}`,
+        driver_flat_rates: `driver_id.eq.${u}`, loyalty_programs: `driver_id.eq.${u}`, loyalty_redemptions: `driver_id.eq.${u},client_id.eq.${u}`,
       };
       const out = { exported_at: new Date().toISOString(), user_id: u, tables: {} };
       for (const [t, f] of Object.entries(filters)) {
@@ -238,6 +239,29 @@ export function createBackend() {
       }
       return out;
     },
+
+    // ---------- Outils pro (grille, devis, fidélité, page pro) ----------
+    async serviceAccess(key) { const { data, error } = await sb.rpc('service_access', { p_service: key }); return error ? { available: true, reason: 'inconnu' } : data; },
+    async getPricing() { return (await sb.from('driver_pricing').select('*').eq('driver_id', me()).maybeSingle()).data; },
+    async savePricing(g) { return check(await sb.from('driver_pricing').upsert({ ...g, driver_id: me() }).select().single()); },
+    async listFlatRates() { return check(await sb.from('driver_flat_rates').select('*').eq('driver_id', me()).order('position').order('created_at')); },
+    async addFlatRate(label, price) { return check(await sb.from('driver_flat_rates').insert({ driver_id: me(), label, price }).select().single()); },
+    async deleteFlatRate(id) { return check(await sb.from('driver_flat_rates').delete().eq('id', id)); },
+    async listQuotes() { return check(await sb.from('quotes').select('*').or(`driver_id.eq.${me()},client_id.eq.${me()}`).order('created_at', { ascending: false })); },
+    async getQuote(id) { return check(await sb.from('quotes').select('*').eq('id', id).single()); },
+    async saveQuote(q) {
+      if (q.id) { const { id, ...patch } = q; return check(await sb.from('quotes').update(patch).eq('id', id).select().single()); }
+      return check(await sb.from('quotes').insert({ ...q, driver_id: me() }).select().single());
+    },
+    async deleteQuote(id) { return check(await sb.from('quotes').delete().eq('id', id)); },
+    async sendQuote(id) { return check(await sb.rpc('send_quote', { p_id: id })); },
+    async answerQuote(id, accept, phone, reason) { return check(await sb.rpc('answer_quote', { p_id: id, p_accept: accept, p_phone: phone || null, p_reason: reason || null })); },
+    async cancelQuote(id) { return check(await sb.rpc('cancel_quote', { p_id: id })); },
+    async getLoyaltyProgram() { return (await sb.from('loyalty_programs').select('*').eq('driver_id', me()).maybeSingle()).data; },
+    async saveLoyaltyProgram(p) { return check(await sb.from('loyalty_programs').upsert({ ...p, driver_id: me() }).select().single()); },
+    async loyaltyStatus(driverId, clientId) { const { data, error } = await sb.rpc('loyalty_status', { p_driver: driverId, p_client: clientId }); return error ? { enabled: false } : data; },
+    async redeemLoyalty(bookingId) { return check(await sb.rpc('redeem_loyalty', { p_booking: bookingId })); },
+    async getDriverProPage(code) { const { data, error } = await sb.rpc('get_driver_pro_page', { p_code: code }); return error ? null : data; },
 
     // ---------- Sécurité ----------
     async triggerSos(bookingId, lat, lng, accuracy) { return check(await sb.rpc('trigger_sos', { p_booking: bookingId, p_lat: lat, p_lng: lng, p_accuracy: accuracy })); },

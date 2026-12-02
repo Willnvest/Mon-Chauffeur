@@ -9,7 +9,7 @@
   const H = 3600e3;
   const D1 = 'd0000000-0000-4000-8000-000000000001', C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
   const db = {
-    push: { config: null, subs: [] }, trusted: [], alerts: [], reports: [], locationViews: 0,
+    push: { config: null, subs: [] }, pricing: null, flats: [], quotes: [], loyalty: null, redemptions: [], trusted: [], alerts: [], reports: [], locationViews: 0,
     users: [{ id: D1, email: 'karim@test.fr', password: 'motdepasse' }, { id: C1, email: 'lea@test.fr', password: 'motdepasse' }],
     profiles: [
       { id: D1, role: 'driver', first_name: 'Karim', last_name: 'Benali', phone: '0600000001', email: 'karim@test.fr', avatar_url: null, created_at: iso(now - 400 * 864e5) },
@@ -123,7 +123,7 @@
       if (!linked(me(), b.driver_id)) throw new Error('Ce chauffeur ne fait pas partie de vos contacts');
       const pr = prof(me()); const phone = (b.client_phone || pr.phone || '').trim();
       if (!phone) throw new Error('Indiquez votre numéro de téléphone : il figure obligatoirement sur le bon de réservation');
-      const row = { id: uuid(), ...b, client_id: me(), client_name: `${pr.first_name} ${pr.last_name}`, client_phone: phone, status: 'pending', price: null, created_at: iso(Date.now()) }; db.bookings.push(row); emit('bookings', 'INSERT', row); return clone(row);
+      const row = { id: uuid(), ...b, client_id: me(), client_name: `${pr.first_name} ${pr.last_name}`, client_phone: phone, status: 'pending', price: b.price ?? null, created_at: iso(Date.now()) }; db.bookings.push(row); emit('bookings', 'INSERT', row); return clone(row);
     },
     async updateBooking(id, p) {
       const b = db.bookings.find((x) => x.id === id); const old = clone(b);
@@ -206,6 +206,34 @@
     async documentUrl() { return 'data:text/plain,document'; },
     // ---- administration
     async bookingConflicts() { return []; },
+    async serviceAccess() { return { available: true, reason: 'gratuit' }; },
+    async getPricing() { return clone(db.pricing); },
+    async savePricing(g) { db.pricing = { ...g, driver_id: uid }; return clone(db.pricing); },
+    async listFlatRates() { return clone(db.flats.filter((f) => f.driver_id === uid)); },
+    async addFlatRate(label, price) { const f = { id: uuid(), driver_id: uid, label, price }; db.flats.push(f); return clone(f); },
+    async deleteFlatRate(id) { db.flats = db.flats.filter((f) => f.id !== id); },
+    async listQuotes() { return clone(db.quotes.filter((q) => q.driver_id === uid || (q.client_id === uid && q.status !== 'draft'))); },
+    async getQuote(id) { return clone(db.quotes.find((q) => q.id === id)); },
+    async saveQuote(q) { if (q.id) { Object.assign(db.quotes.find((x) => x.id === q.id), q); return clone(db.quotes.find((x) => x.id === q.id)); }
+      const n = { ...q, id: uuid(), driver_id: uid, status: 'draft', created_at: iso(Date.now()) }; db.quotes.push(n); return clone(n); },
+    async deleteQuote(id) { db.quotes = db.quotes.filter((q) => q.id !== id); },
+    async sendQuote(id) { const q = db.quotes.find((x) => x.id === id); if (!q.client_id) throw new Error('Choisissez le client destinataire');
+      q.status = 'sent'; q.number = 'D-2026-' + String(db.quotes.filter((x) => x.number).length + 1).padStart(4, '0'); q.sent_at = iso(Date.now());
+      const p = prof(q.client_id); q.client_name = `${p.first_name} ${p.last_name}`; return q.number; },
+    async answerQuote(id, accept, phone, reason) { const q = db.quotes.find((x) => x.id === id); q.status = accept ? 'accepted' : 'refused'; q.refusal_reason = reason || null;
+      if (!accept) return null;
+      const b = await this.createBooking({ driver_id: q.driver_id, pickup_address: q.pickup_address, dropoff_address: q.dropoff_address, pickup_at: q.pickup_at, passengers: q.passengers, luggage: q.luggage, price: q.amount_ttc, notes: `Devis ${q.number} accepté`, client_phone: phone });
+      q.booking_id = b.id; return b.id; },
+    async cancelQuote(id) { db.quotes.find((x) => x.id === id).status = 'cancelled'; },
+    async getLoyaltyProgram() { return clone(db.loyalty); },
+    async saveLoyaltyProgram(p) { db.loyalty = { ...p, driver_id: uid }; return clone(db.loyalty); },
+    async loyaltyStatus(d, c) { const lp = db.loyalty; if (!lp?.enabled || lp.driver_id !== d) return { enabled: false };
+      const done = db.bookings.filter((b) => b.driver_id === d && b.client_id === c && b.status === 'completed').length;
+      const used = db.redemptions.filter((r) => r.client_id === c).length; const progress = Math.max(0, done - used * lp.rides_required);
+      return { enabled: true, rides_required: lp.rides_required, reward_type: lp.reward_type, reward_value: lp.reward_value, progress: Math.min(progress, lp.rides_required), reward_available: progress >= lp.rides_required }; },
+    async redeemLoyalty(bid) { const b = db.bookings.find((x) => x.id === bid); const disc = Math.round(b.price * db.loyalty.reward_value) / 100; b.price -= disc; db.redemptions.push({ client_id: b.client_id, booking_id: bid }); b.driver_message = 'Récompense fidélité'; return disc; },
+    async getDriverProPage(code) { const d = db.drivers.find((x) => x.public_code === code); if (!d?.pro_page_enabled) return { enabled: false };
+      return { enabled: true, zone: d.pro_zone, prices: d.pro_show_prices ? { grid: db.pricing, flat: db.flats.map((f) => ({ label: f.label, price: f.price })) } : null }; },
     async triggerSos(booking, lat, lng, acc) { const a = { id: uuid(), user_id: uid, booking_id: booking, lat, lng, accuracy_m: acc, location_shared: lat != null, status: 'open', created_at: iso(Date.now()) }; db.alerts.push(a); return a.id; },
     async listTrustedContacts() { return clone(db.trusted.filter((t) => t.user_id === uid)); },
     async addTrustedContact(name, phone) { if (db.trusted.filter((t) => t.user_id === uid).length >= 3) throw new Error('Au maximum 3 contacts de confiance'); const t = { id: uuid(), user_id: uid, name, phone }; db.trusted.push(t); return clone(t); },
