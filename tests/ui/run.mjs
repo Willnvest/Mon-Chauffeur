@@ -381,7 +381,7 @@ await t('client : réserver une course', async () => {
   await page.fill('[name=pickup_address]', '8 rue Oberkampf, Paris'); await page.fill('[name=dropoff_address]', 'Orly Terminal 4');
   await page.click('#pax [data-n="2"]'); await page.fill('[name=client_phone]', '0612345678'); await shot('17-reserver');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
-  expect((await has('En attente')), 'réservation non créée'); await shot('18-trajet');
+  expect((await has('En attente')), 'réservation non créée : ' + (await text()).slice(0, 300)); await shot('18-trajet');
 });
 await t('client : date passée refusée', async () => {
   const id = await page.evaluate(() => window.__MOCK_DB__.drivers[0].id);

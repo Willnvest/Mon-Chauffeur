@@ -143,7 +143,8 @@ export async function book(ctx) {
   const { api, root, params, go } = ctx;
   const d = await api.getDriver(params.id);
   const p = d.profile;
-  const now = new Date(Date.now() + 30 * 60000);
+  // heure proposée : dans 30 min, arrondie aux 5 minutes supérieures (ex. 10:58 → 11:00, pas 10:00)
+  const now = new Date(Math.ceil((Date.now() + 30 * 60000) / 300000) * 300000);
   const maxSeats = Math.min(d.vehicle_seats || 4, 8);
   let pax = 1;
   mount(root, h`<div class="screen no-tabs">${topbar('Réserver une course')}
@@ -156,7 +157,7 @@ export async function book(ctx) {
       <button type="button" class="link small" id="geo" style="padding:8px 0 0">📍 Utiliser ma position pour le départ</button>
     </div>
     <div class="card"><div class="row"><label class="field grow"><span>Date</span><input class="input" type="date" name="date" value="${isoDate(now)}" min="${isoDate(new Date())}" required></label>
-      <label class="field grow"><span>Heure</span><input class="input" type="time" name="time" value="${String(now.getHours()).padStart(2, '0')}:${String(Math.ceil(now.getMinutes() / 5) * 5 % 60).padStart(2, '0')}" required></label></div>
+      <label class="field grow"><span>Heure</span><input class="input" type="time" name="time" value="${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}" required></label></div>
       <span class="small bold muted">Passagers</span>
       <div class="counter" id="pax" style="margin:8px 0 14px;flex-wrap:wrap">${Array.from({ length: maxSeats }, (_, i) => h`<button type="button" data-n="${i + 1}" class="${i === 0 ? 'on' : ''}">${i + 1}</button>`)}</div>
       <label class="field"><span>Bagages</span><select class="input" name="luggage">${[0, 1, 2, 3, 4, 5, 6].map((n) => h`<option value="${n}">${n}</option>`)}</select></label>
