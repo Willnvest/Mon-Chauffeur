@@ -254,7 +254,7 @@ export async function pricing(ctx) {
             <label class="field grow"><span>Par an (€)</span><input class="input" name="price_year" type="number" step="0.01" min="0" value="${p.price_year_cents / 100}"></label></div>`}
         <label class="row small" style="gap:6px;margin-bottom:10px"><input type="checkbox" name="active" ${p.active ? raw('checked') : ''}> Formule proposée</label>
         <button class="btn small" type="submit">Enregistrer ${p.name}</button></form>`)}
-        <p class="hint">Aucun paiement n'est encore encaissé : ces prix seront appliqués quand le paiement en ligne sera branché.</p>`;
+        <p class="hint">« Facturée » activé : la formule est proposée à l'achat dans « Mon abonnement » (paiement par Stripe). Désactivé : elle n'est plus proposée.</p>`;
     } else if (tab === 'facturation') {
       body = h`<p class="hint" style="margin-bottom:10px">Payant = réservé aux formules qui l'incluent. Gratuit = accessible à tous. La disponibilité se règle dans « Services ».</p>
         <div class="list">${svc.map((s) => h`<div class="item" style="flex-direction:column;align-items:stretch;gap:6px">
