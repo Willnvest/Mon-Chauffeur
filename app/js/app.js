@@ -13,7 +13,8 @@ import * as documents from './views/documents.js';
 import * as slip from './views/slip.js';
 import * as safety from './views/safety.js';
 import * as pro from './views/pro.js';
-import { ownerInitPush, ensurePush } from './lib/push.js';
+import * as legal from './views/legal.js';
+import { ownerInitPush, ensurePush, pushActive } from './lib/push.js';
 import { initInstall } from './lib/install.js';
 
 const root = document.getElementById('app');
@@ -23,7 +24,7 @@ const ROUTES = [
   // public
   ['/', auth.welcome, null], ['/connexion', auth.login, null], ['/inscription', auth.signup, null],
   ['/mot-de-passe', auth.forgot, null], ['/nouveau-mot-de-passe', auth.newPassword, 'any'],
-  ['/d/:code', auth.driverCardPublic, null], ['/confidentialite', auth.privacy, null],
+  ['/d/:code', auth.driverCardPublic, null], ['/confidentialite', legal.privacy, null], ['/cgu', legal.cgu, null], ['/mentions-legales', legal.mentions, null],
   // chauffeur
   ['/chauffeur/accueil', driver.home, 'driver'], ['/chauffeur/planning', planning.driverPlanning, 'driver'],
   ['/chauffeur/clients', driver.clients, 'driver'], ['/chauffeur/client/:id', driver.clientProfile, 'driver'],
@@ -151,6 +152,7 @@ function notify(title, body, hash) {
     if (!inChat) toast(`${title} — ${body}`);
     return;
   }
+  if (pushActive()) return; // la notification push arrive déjà (même étiquette), même application fermée
   if ('Notification' in window && Notification.permission === 'granted') {
     navigator.serviceWorker?.ready.then((reg) => reg.showNotification(title, { body, tag: hash, data: { hash }, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' }))
       .catch(() => new Notification(title, { body }));

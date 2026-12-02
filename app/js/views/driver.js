@@ -326,8 +326,8 @@ export async function more({ root, state, api }) {
       ${item('#/securite', 'shield', 'Sécurité', 'SOS, contacts de confiance, signalements')}
       ${item('#/chauffeur/sauvegarde', 'download', 'Mes données', 'Copie de sauvegarde, suppression du compte')}
       <button class="item" id="notif"><span class="avatar tone-2" style="width:38px;height:38px">🔔</span><div class="grow"><b>Notifications</b>
-        <div class="small muted">${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
-      <a class="item" href="#/confidentialite"><span class="avatar tone-4" style="width:38px;height:38px">🔒</span><div class="grow"><b>Confidentialité</b></div></a>
+        <div class="small muted" data-notif-state>${notifOk ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
+      <a class="item" href="#/confidentialite"><span class="avatar tone-4" style="width:38px;height:38px">🔒</span><div class="grow"><b>Confidentialité et conditions</b><div class="small muted">Données personnelles, CGU, mentions légales</div></div></a>
       <button class="item" id="out"><span class="avatar" style="width:38px;height:38px;background:var(--red-soft);color:var(--red)">${icon('logout', 20)}</span><div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
     ${state.admin ? h`<div class="section-title">Plateforme</div><div class="list">${item('#/admin', 'shield', 'Administration', state.admin.is_owner ? 'Administrateur principal' : 'Administrateur')}</div>` : ''}
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>
@@ -353,6 +353,7 @@ export async function askNotifications(api) {
   let ok = false;
   try { ok = await ensurePush(api); } catch (e) { console.warn(e); }
   toast(ok ? 'Notifications activées, même téléphone verrouillé' : 'Notifications activées quand l\'application est ouverte');
+  document.querySelectorAll('[data-notif-state]').forEach((el) => { el.textContent = ok ? 'Activées, même téléphone verrouillé' : 'Activées quand l\'application est ouverte'; });
 }
 
 // ---------------------------------------------------------------- Modifier profil + véhicule

@@ -25,7 +25,7 @@ export async function welcome({ root }) {
         <li>Vous le réservez ensuite directement, quand vous voulez.</li>
       </ol>
     </div>
-    <p class="tiny faint center" style="margin-top:18px">Application indépendante, sans lien avec les plateformes de VTC.<br><a href="#/confidentialite">Confidentialité</a></p>
+    <p class="tiny faint center" style="margin-top:18px">Application indépendante, sans lien avec les plateformes de VTC.<br><a href="#/mentions-legales">Mentions légales</a> · <a href="#/cgu">CGU</a> · <a href="#/confidentialite">Confidentialité</a></p>
   </div>`);
 }
 
@@ -63,7 +63,7 @@ export async function signup({ root, api, query }) {
       <label class="field"><span>Mot de passe</span><input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required>
         <div class="hint">8 caractères minimum.</div></label>
       <label class="row small" style="margin:4px 2px 16px;align-items:flex-start"><input type="checkbox" name="cgu" style="width:22px;height:22px;flex:none">
-        <span>J'accepte que mes informations soient utilisées pour la mise en relation avec ${role === 'driver' ? 'mes clients' : 'mes chauffeurs'} (<a href="#/confidentialite">confidentialité</a>).</span></label>
+        <span>J'ai 18 ans ou plus et j'accepte les <a href="#/cgu">conditions d'utilisation</a> et la <a href="#/confidentialite">politique de confidentialité</a>.</span></label>
       <button class="btn ${role === 'driver' ? 'lime' : ''}" type="submit">Créer mon compte</button>
     </form>
     <p class="center small muted" style="margin-top:18px">Déjà inscrit ? <a class="link" href="#/connexion">Se connecter</a></p>
@@ -158,19 +158,6 @@ export async function driverCardPublic({ root, api, params, state, go }) {
     toast(`${d.first_name} est dans vos chauffeurs`);
     go(`/client/chauffeur/${id}`);
   });
-}
-
-export async function privacy({ root }) {
-  mount(root, h`<div class="screen no-tabs">
-    <div class="topbar"><button class="icon-btn" data-back aria-label="Retour">${icon('back')}</button><h2>Confidentialité</h2></div>
-    <div class="card small">
-      <p><b>Données collectées :</b> nom, prénom, téléphone, e-mail, photo facultative ; pour les chauffeurs, informations professionnelles et de facturation ; réservations, messages et factures.</p>
-      <p><b>Finalité :</b> permettre la mise en relation directe entre un client et ses chauffeurs, la réservation, la messagerie et la facturation.</p>
-      <p><b>Qui voit quoi :</b> un client ne voit que les chauffeurs qu'il a ajoutés ; un chauffeur ne voit que ses propres clients. Les informations réglementaires du chauffeur restent privées.</p>
-      <p><b>Conservation :</b> les factures émises sont conservées 10 ans (obligation légale). Les autres données sont conservées tant que le compte est actif.</p>
-      <p><b>Vos droits :</b> accès, rectification, export (menu Sauvegarde) et suppression : contactez le responsable de l'application.</p>
-      <p><b>Hébergement :</b> Supabase (base de données, Union européenne selon la région choisie) et GitHub Pages (application).</p>
-    </div></div>`);
 }
 
 export { sheet };

@@ -444,6 +444,11 @@ await t('client : suppression du compte (copie téléchargée, confirmation SUPP
   expect(await has('Client') || await has('Chauffeur'), 'pas revenu à l\'accueil');
 });
 await t('aucune requête vers un service extérieur (CDN)', async () => { expect(!external.length, external.slice(0, 3).join(' | ')); });
+await t('pages légales : mentions, CGU, confidentialité accessibles sans compte', async () => {
+  for (const [r, txt] of [['/mentions-legales', 'SIRET 833 990 500 00013'], ['/cgu', 'exploitant VTC indépendant'], ['/confidentialite', 'effacée au bout de 30 jours']]) {
+    await go(r); await page.waitForSelector(`text=${txt}`); await shot('36-legal' + r.replace(/\//g, '-'));
+  }
+});
 await t('aucun écran ne déborde en largeur', async () => { expect(!overflow.length, overflow.join(', ')); });
 await t('aucune erreur JavaScript', async () => { expect(!errors.length, errors.slice(0, 3).join(' | ')); });
 

@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » pour les fichiers de l'application : dès qu'une nouvelle
 // version est publiée, elle est utilisée ; sans réseau, la dernière version connue s'affiche.
 // Les données (Supabase) ne sont jamais mises en cache ici.
-const VERSION = 'v1.7.1';
+const VERSION = 'v1.8.0';
 const CACHE = 'mon-chauffeur-' + VERSION;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -10,7 +10,7 @@ const SHELL = [
   'js/lib/format.js', 'js/lib/finance.js', 'js/lib/invoice.js', 'js/lib/qr.js', 'js/lib/pdf.js', 'js/lib/xlsx.js',
   'js/views/auth.js', 'js/views/client.js', 'js/views/driver.js', 'js/views/shared.js',
   'js/views/billing.js', 'js/views/finance.js', 'js/views/planning.js',
-  'js/views/admin.js', 'js/views/documents.js', 'js/views/slip.js', 'js/lib/slip.js', 'js/lib/push.js', 'js/lib/install.js', 'js/views/safety.js', 'js/views/pro.js', 'js/lib/pricing.js', 'js/lib/facturx.js', 'vendor/supabase.js',
+  'js/views/admin.js', 'js/views/documents.js', 'js/views/slip.js', 'js/lib/slip.js', 'js/lib/push.js', 'js/lib/install.js', 'js/views/safety.js', 'js/views/pro.js', 'js/views/legal.js', 'js/lib/pricing.js', 'js/lib/facturx.js', 'vendor/supabase.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

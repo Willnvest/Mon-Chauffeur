@@ -3,6 +3,8 @@ import { SUPABASE_URL } from '../config.js';
 
 const b64uToBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const bytesToB64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let active = false;
+export const pushActive = () => active;
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 // Administrateur principal : crée une seule fois, sur son téléphone, les clés de signature du service
@@ -26,6 +28,7 @@ export async function ensurePush(api) {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
   const j = sub.toJSON();
   await api.pushRegister(j.endpoint, j.keys.p256dh, j.keys.auth, navigator.userAgent);
+  active = true;
   return true;
 }
 

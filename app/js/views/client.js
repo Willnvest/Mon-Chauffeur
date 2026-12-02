@@ -276,11 +276,11 @@ export async function profile(ctx) {
     ${invoices.length ? h`<div class="list">${invoices.map((i) => h`<a class="item chev" href="#/client/facture/${i.id}">${icon('doc')}<div class="grow"><b>${i.kind === 'credit_note' ? 'Avoir' : 'Facture'} ${i.number}</b>
       <div class="small muted">${i.issue_date} · ${eur(i.total_ttc)}</div></div></a>`)}</div>` : h`<div class="card flat small muted">Vos factures apparaîtront ici lorsque vos chauffeurs les émettront.</div>`}
     <div class="section-title">Réglages</div>
-    <div class="list"><button class="item" id="notif">🔔 <div class="grow"><b>Activer les notifications</b></div></button>
+    <div class="list"><button class="item" id="notif">🔔 <div class="grow"><b>Notifications</b><div class="small muted" data-notif-state>${'Notification' in window && Notification.permission === 'granted' ? 'Activées sur cet appareil' : 'Appuyez pour les activer'}</div></div></button>
       <a class="item chev" href="#/securite">🛡️ <div class="grow"><b>Sécurité</b><div class="small muted">SOS, contacts de confiance, signalements</div></div></a>
       <a class="item chev" href="#/client/sauvegarde">💾 <div class="grow"><b>Mes données</b><div class="small muted">Copie, suppression du compte</div></div></a>
       ${state.admin ? h`<a class="item chev" href="#/admin">🛡️ <div class="grow"><b>Administration</b></div></a>` : ''}
-      <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité</b></div></a>
+      <a class="item chev" href="#/confidentialite">🔒 <div class="grow"><b>Confidentialité et conditions</b></div></a>
       <button class="item" id="out">${icon('logout', 20)} <div class="grow"><b style="color:var(--red)">Se déconnecter</b></div></button></div>
     <p class="center tiny faint" style="margin-top:18px">Version ${APP_VERSION}</p>
   </div>${tabbar('client', 'profil', state.badges)}`);
