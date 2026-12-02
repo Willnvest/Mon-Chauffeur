@@ -42,6 +42,17 @@ export function createBackend() {
       uid = data.session?.user?.id || null;
       return data.session;
     },
+    // Lien reçu par e-mail (confirmation, mot de passe) ouvert alors que l'application est déjà ouverte :
+    // le navigateur ne recharge pas la page, on installe nous-mêmes la session contenue dans l'adresse.
+    async consumeAuthFragment(fragment) {
+      const p = new URLSearchParams(fragment.replace(/^#/, ''));
+      if (p.get('error_description')) return { error: p.get('error_description').replace(/\+/g, ' ') };
+      if (!p.get('access_token') || !p.get('refresh_token')) return null;
+      const { data, error } = await sb.auth.setSession({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token') });
+      if (error) return { error: error.message };
+      uid = data.session?.user?.id || null;
+      return { type: p.get('type') || 'signup' };
+    },
     onAuthChange(cb) {
       return sb.auth.onAuthStateChange((event, session) => { uid = session?.user?.id || null; cb(event, session); });
     },

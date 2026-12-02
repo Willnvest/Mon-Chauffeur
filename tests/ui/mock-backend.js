@@ -61,6 +61,13 @@
   window.__VTC_BACKEND__ = () => ({
     get uid() { return uid; },
     async getSession() { return uid ? { user: { id: uid } } : null; },
+    async consumeAuthFragment(frag) {
+      const p = new URLSearchParams(frag.replace(/^#/, ''));
+      if (p.get('error_description')) return { error: p.get('error_description') };
+      const id = p.get('access_token'); if (!id || !db.profiles.find((x) => x.id === id)) return { error: 'invalid token' };
+      uid = id; localStorage.setItem('mockUid', id); authCbs.forEach((cb) => cb('SIGNED_IN', { user: { id } }));
+      return { type: p.get('type') || 'signup' };
+    },
     onAuthChange(cb) { authCbs.push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
     async signUp({ email, password, role, first_name, last_name, phone }) {
       if (db.users.some((u) => u.email === email)) throw new Error('Un compte existe déjà avec cet e-mail. Connectez-vous.');

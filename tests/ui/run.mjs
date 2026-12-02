@@ -358,6 +358,19 @@ await t('application Android : bulle flottante proposée dans l\'application nat
   expect(!page.url().includes('app=android'), 'adresse non nettoyée : ' + page.url());
   await shot('37-bulle'); await page.evaluate(() => localStorage.removeItem('nativeApp'));
 });
+await t('lien de confirmation d\'un autre compte ouvert dans l\'application déjà connectée → bon compte affiché', async () => {
+  const client = await page.evaluate(() => window.__MOCK_DB__.profiles.find((p) => p.role === 'client' && !p.suspended_at));
+  await page.evaluate((id) => { location.hash = `#access_token=${id}&refresh_token=x&expires_in=3600&type=signup`; }, client.id);
+  await page.waitForSelector('text=Adresse e-mail confirmée'); await page.waitForTimeout(800);
+  expect((await page.evaluate(() => location.hash)).startsWith('#/client'), 'adresse : ' + (await page.evaluate(() => location.hash)));
+  expect(!(await has('Vous êtes disponible')), 'écran chauffeur encore affiché');
+  await page.evaluate(() => { location.hash = '#error_description=Email+link+is+invalid+or+has+expired'; });
+  await page.waitForSelector('text=Ce lien a expiré');
+  // retour au compte chauffeur pour la suite
+  await page.evaluate(() => { const d = window.__MOCK_DB__.profiles.find((p) => p.role === 'driver' && p.first_name === 'Karim'); location.hash = `#access_token=${d.id}&refresh_token=x&type=magiclink`; });
+  await page.waitForTimeout(1000);
+  expect((await page.evaluate(() => location.hash)).startsWith('#/chauffeur'), 'retour chauffeur : ' + (await page.evaluate(() => location.hash)));
+});
 await t('déconnexion', async () => {
   await go('/chauffeur/plus'); await page.click('#out'); await page.click('.sheet [data-ok]'); await page.waitForTimeout(300);
   expect((await has('Je suis client')), 'pas revenu à l\'accueil');

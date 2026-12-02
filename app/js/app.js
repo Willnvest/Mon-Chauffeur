@@ -229,7 +229,13 @@ async function boot() {
   const session = await state.api.getSession();
   if (session) { try { await ensureLogin(); } catch {} }
 
-  state.api.onAuthChange(async (event) => {
+  // Changement de compte sans déconnexion (lien de confirmation d'un autre compte) : on repart de zéro
+  const resetUser = () => {
+    loginPromise = null;
+    state.profile = null; state.driver = null; state.admin = null; state.unsub.forEach((u) => u()); state.unsub = [];
+  };
+  state.api.onAuthChange(async (event, session) => {
+    if (event === 'SIGNED_IN' && state.profile && session?.user?.id && session.user.id !== state.profile.id) resetUser();
     if (event === 'SIGNED_IN') {
       const wasPublic = !state.profile;
       try { await ensureLogin(); } catch { return; }
@@ -246,7 +252,20 @@ async function boot() {
       go('/nouveau-mot-de-passe', true);
     }
   });
-  window.addEventListener('hashchange', render);
+  const authFragment = () => /(^#|&)(access_token|error_description)=/.test(location.hash);
+  const handleAuthFragment = async () => {
+    const frag = location.hash;
+    history.replaceState(null, '', location.pathname + location.search + '#/');
+    const r = await state.api.consumeAuthFragment(frag).catch((e) => ({ error: e.message }));
+    if (!r) return render();
+    if (r.error) { toast(/expired|invalid/i.test(r.error) ? 'Ce lien a expiré ou a déjà servi : connectez-vous ou demandez un nouveau lien' : r.error, true); return go('/connexion', true); }
+    resetUser();
+    try { await ensureLogin(); } catch { return; }
+    if (r.type === 'recovery') return go('/nouveau-mot-de-passe', true);
+    toast(r.type === 'signup' ? 'Adresse e-mail confirmée — bienvenue !' : 'Connexion réussie');
+    go(home(), true);
+  };
+  window.addEventListener('hashchange', () => (authFragment() ? handleAuthFragment() : render()));
   // Retour du réseau ou de l'application après une pause : les écrans rechargent ce qu'ils ont pu manquer
   let hiddenAt = 0;
   const resync = () => { if (!state.profile) return; refreshBadges(); window.dispatchEvent(new CustomEvent('vtc:resync')); window.dispatchEvent(new CustomEvent('vtc:bookings', { detail: { resync: true } })); };
