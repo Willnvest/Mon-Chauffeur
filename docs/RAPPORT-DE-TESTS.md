@@ -60,3 +60,4 @@ Matériel : 1 Android (Chrome) et 1 iPhone (Safari, iOS 16.4 ou plus). Compte ch
 
 Corrigé pendant les tests : heure proposée dans le passé entre xx h 26 et xx h 30 (1.8.3).
 Restent : iPhone (Safari), rappel 1 h avant une course (automatique), notification client (nécessite un 2e téléphone).
+| — | Application Android (APK 1.0.3) : installation, plein écran sans barre d'adresse, bulle flottante (ouverture, déplacement, aimantation au bord, fermeture sur ✕) | ✅ |
