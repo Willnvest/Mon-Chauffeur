@@ -11,5 +11,5 @@ jobs:
     steps:
       - name: Requête légère à la base
         run: |
-          curl -fsS "https://afzhwaezrxfiyqbevzqz.supabase.co/rest/v1/schema_version?select=version&limit=1" \
+          curl -fsS "https://afzhwaezrxfiyqbevzqz.supabase.co/rest/v1/rpc/public_plans" \
             -H "apikey: sb_publishable_pHc8Mo0XIoOtBQwhHhnsyg_Da1EKnYM" -o /dev/null -w "HTTP %{http_code}\n"
