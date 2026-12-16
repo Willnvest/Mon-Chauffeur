@@ -40,7 +40,7 @@ supabase/migrations/      schéma versionné (jamais de suppression de données)
 supabase/INSTALLATION_COMPLETE.sql   toutes les migrations en un fichier (première installation)
 tests/                    db/ (PostgreSQL), unit/, ui/ (navigateur), tools/ (vérifications indépendantes)
 docs/                     guide d'installation, sauvegarde et mises à jour, rapport de tests
-.github/workflows/        publication, maintien en activité de la base, sauvegarde nocturne
+.github/workflows/        publication, maintien en activité de la base, application Android
 ```
 
 ## Modèle de données
