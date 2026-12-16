@@ -30,6 +30,15 @@ dépôt public : toute personne connectée à GitHub pourrait la télécharger.
 
 Ces étapes demandent un ordinateur ; Claude peut les exécuter pour vous à partir du fichier.
 
+## Suivi des erreurs (Sentry)
+
+- Les plantages arrivent dans le projet Sentry `mon-chauffeur` (organisation `willnvest`, serveurs en Europe, offre gratuite, 30 jours).
+- `app/js/lib/erreurs.js` reconstruit chaque envoi à partir d'une liste autorisée. Ajouter un champ impose de compléter
+  `tests/unit/erreurs.test.mjs`, `tests/ui/erreurs.mjs` et la page Confidentialité.
+- `app/vendor/erreurs.min.js` : `@sentry/browser` 11.27.0 (MIT), version « erreurs seules », sans la ligne `sourceMappingURL`.
+  Empreinte de l'original vérifiée : `sha384-XiZTam6We4YwWupp2e8dAT8iBJ20X7T61cRNZt+B+IWl+uNI8pWrSLb8oq/1ww+T`.
+- Arrêt immédiat : désactiver la clé du projet dans Sentry. L'application continue de fonctionner.
+
 ## Mises à jour de l'application
 
 - **Interface** : modifier les fichiers de `app/`, incrémenter `APP_VERSION` (`app/js/config.js`) et `VERSION`

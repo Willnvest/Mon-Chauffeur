@@ -11,4 +11,5 @@ echo "== 4b. Notifications push (chiffrement et signature relus indépendamment)
 echo "== 4c. Factures électroniques Factur-X (relues par lxml et pypdf)"; python3 tests/tools/facturx_verify.py | tail -1 || ok=1
 echo "== 4d. Paiement Stripe (signature, prix venant de la base, parcours)"; node tests/paiement/paiement.test.mjs | tail -1 || ok=1
 echo "== 5. Interface de bout en bout (navigateur, écran mobile)"; node tests/ui/run.mjs | tail -1 || ok=1
+echo "== 6. Suivi des erreurs (aucune donnée personnelle envoyée)"; node tests/ui/erreurs.mjs | tail -1 || ok=1
 exit $ok

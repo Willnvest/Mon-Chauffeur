@@ -17,8 +17,10 @@ import * as legal from './views/legal.js';
 import * as subscription from './views/subscription.js';
 import { ownerInitPush, ensurePush, pushActive } from './lib/push.js';
 import { initInstall } from './lib/install.js';
+import { noterEcran, signaler, surveiller } from './lib/erreurs.js';
 import { detectNative, isNativeAndroid } from './lib/native.js';
 
+surveiller();
 const root = document.getElementById('app');
 const state = { api: null, session: null, profile: null, driver: null, admin: null, badges: {}, unsub: [] };
 
@@ -61,7 +63,7 @@ function match(path) {
     if (p.length !== a.length) continue;
     const params = {};
     if (p.every((seg, i) => (seg.startsWith(':') ? ((params[seg.slice(1)] = decodeURIComponent(a[i])), true) : seg === a[i]))) {
-      return { view, guard, params };
+      return { view, guard, params, pattern };
     }
   }
   return null;
@@ -90,6 +92,7 @@ async function render() {
   if (!m.guard && state.profile && ['/', '/connexion', '/inscription'].includes(path)) return go(home(), true);
 
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  noterEcran(m.pattern);
   // Chaque écran reçoit son propre conteneur : si une action lente se termine après un
   // changement d'écran, elle écrit dans un conteneur détaché, invisible, sans écraser le nouvel écran.
   const view = document.createElement('div');
@@ -106,7 +109,7 @@ async function render() {
     if (seq === renderSeq) cleanup = typeof c === 'function' ? c : null;
     else if (typeof c === 'function') c();
   } catch (err) {
-    console.error(err);
+    console.error(err); signaler(err, { certaine: true });
     if (seq === renderSeq) mount(view, `<div class="screen no-tabs"><div class="card"><h2>Oups</h2><p class="muted">${String(err.message || err).replace(/</g, '&lt;')}</p><button class="btn" data-reload>Réessayer</button></div></div>`);
   }
 }
@@ -217,12 +220,13 @@ async function boot() {
   try {
     state.api = await (window.__VTC_BACKEND__ ? window.__VTC_BACKEND__() : createBackend());
   } catch (e) {
+    signaler(e, { certaine: true });
     mount(root, `<div class="screen no-tabs"><div class="card"><h2>Connexion impossible</h2><p class="muted">Vérifiez votre connexion Internet puis réessayez.</p><button class="btn" data-reload>Réessayer</button></div></div>`);
     return;
   }
   let loginPromise = null;
   const ensureLogin = () => (loginPromise ||= afterLogin().catch(async (e) => {
-    console.error(e); loginPromise = null; state.profile = null;
+    console.error(e); signaler(e); loginPromise = null; state.profile = null;
     // On affiche la cause au lieu de revenir silencieusement à l'accueil
     setTimeout(() => toast(`Connexion impossible : ${e.message || e}`, true), 300);
     await state.api.signOut(); throw e;

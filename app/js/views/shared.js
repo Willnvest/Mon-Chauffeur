@@ -1,5 +1,6 @@
 // Vues communes : liste des conversations, conversation en temps réel, sauvegarde
-import { h, mount, busy, toast, avatar, icon, tabbar, topbar, empty, fullName, shortName, download, sheet } from '../ui.js';
+import { h, mount, busy, toast, avatar, icon, tabbar, topbar, empty, fullName, shortName, download, sheet, reglageErreurs } from '../ui.js';
+import { refuse, choisir } from '../lib/erreurs.js';
 import { time, dateLong, sameDay, relativeDay, STATUS_LABEL } from '../lib/format.js';
 
 /** Contacts de l'utilisateur, sous une forme commune : { key, client_id, driver_id, person, status } */
@@ -188,6 +189,9 @@ export async function backup(ctx) {
       <button class="btn" id="dl">${icon('download', 18)} Télécharger mes données</button>
       <p class="hint" id="last"></p></div>
     ${state.profile.role === 'driver' ? h`<div class="card flat small muted">Pour vos factures au format Excel ou PDF, utilisez le menu <a class="link" href="#/chauffeur/factures">Factures</a>.</div>` : ''}
+    <div class="card"><h3>Rapports d'erreur</h3>
+      <p class="small muted">Si l'application plante, un rapport technique sans donnée personnelle nous aide à corriger le défaut. <a class="link" href="#/confidentialite">En savoir plus</a></p>
+      ${reglageErreurs()}</div>
     <div class="card" style="border:1px solid var(--red-soft)"><h3 style="color:var(--red)">Supprimer mon compte</h3>
       <p class="small muted">Efface définitivement votre compte, vos messages, contacts, photos et documents.
       Les factures déjà émises sont conservées 10 ans, comme l'exige la loi.</p>
@@ -211,7 +215,7 @@ export async function backup(ctx) {
       const data = await api.exportAll();
       download(`mes-donnees-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2), 'application/json');
       await api.deleteMyAccount(word);
-      s.close(); localStorage.clear();
+      s.close(); const refus = refuse(); localStorage.clear(); if (refus) choisir(false); // le refus du suivi survit au compte
       toast('Votre compte a été supprimé');
       setTimeout(() => { location.hash = '/'; location.reload(); }, 1500);
     });
