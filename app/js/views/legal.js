@@ -1,5 +1,5 @@
 // Pages légales : mentions légales, conditions d'utilisation, politique de confidentialité (RGPD).
-import { h, mount, icon } from '../ui.js';
+import { h, mount, icon, reglageErreurs } from '../ui.js';
 import { CONTACT_EMAIL } from '../config.js';
 
 export const EDITOR = { name: 'Will\'nvest', siret: '833 990 500 00013', address: '50 rue Condorcet, 13016 Marseille' };
@@ -41,8 +41,10 @@ export function privacy({ root }) {
     <p><b>Chauffeurs :</b> informations professionnelles, documents et données de facturation — obligations légales et fiscales.</p>
     <p><b>Sécurité :</b> signalements et alertes SOS (intérêt légitime : sécurité des personnes). La position n'est jamais suivie : elle n'est lue qu'au moment d'un SOS, si vous laissez la case cochée (consentement), n'est visible que par l'équipe habilitée, chaque consultation est enregistrée, et elle est effacée au bout de 30 jours.</p>
     <p><b>Notifications :</b> l'adresse technique de votre appareil, si vous les activez (consentement).</p>
+    <p><b>Suivi technique des erreurs :</b> quand l'application plante, un rapport est envoyé à notre outil de suivi pour corriger le défaut (intérêt légitime : fiabilité du service). Il contient le type d'erreur, l'endroit du code, le type d'écran, la version de l'application, le navigateur et le système. Il ne contient ni nom, ni e-mail, ni téléphone, ni message, ni contenu d'écran, ni position. Vous pouvez le refuser à tout moment ci-dessous ou dans « Mes données ».</p>
+    ${reglageErreurs()}
     <h3>Qui voit quoi</h3><p>Un client ne voit que les chauffeurs qu'il a ajoutés ; un chauffeur ne voit que ses propres clients. Un signalement n'est jamais montré à la personne signalée. L'équipe de ${EDITOR.name} n'accède aux données que pour l'administration et la sécurité, avec des droits limités et un journal de ses actions. Aucune donnée n'est vendue ni utilisée pour de la publicité.</p>
-    <h3>Durées de conservation</h3><p>Tant que le compte est actif ; factures émises : 10 ans (obligation légale) ; position SOS : 30 jours ; appareils inactifs pour les notifications : 90 jours.</p>
+    <h3>Durées de conservation</h3><p>Tant que le compte est actif ; factures émises : 10 ans (obligation légale) ; position SOS : 30 jours ; appareils inactifs pour les notifications : 90 jours ; rapports d'erreur : 30 jours.</p>
     <h3>Vos droits</h3><p>Copie de vos données : « Mes données » › copie de sauvegarde. Rectification : votre profil. Effacement : « Mes données » › supprimer mon compte. Opposition, limitation, questions : ${contact()}. Vous pouvez saisir la CNIL (cnil.fr).</p>
-    <h3>Sous-traitants</h3><p>Supabase (base de données et authentification), GitHub Pages (hébergement de l'application), Brevo (envoi des e-mails de confirmation), Stripe (paiement des formules, pour les chauffeurs qui en souscrivent une), services de notification de Google, Apple ou Mozilla (contenu chiffré). Des transferts hors Union européenne peuvent avoir lieu, encadrés par les clauses contractuelles types de la Commission européenne.</p>`);
+    <h3>Sous-traitants</h3><p>Supabase (base de données et authentification), GitHub Pages (hébergement de l'application), Brevo (envoi des e-mails de confirmation), Stripe (paiement des formules, pour les chauffeurs qui en souscrivent une), Sentry (suivi technique des erreurs, serveurs dans l'Union européenne), services de notification de Google, Apple ou Mozilla (contenu chiffré). Des transferts hors Union européenne peuvent avoir lieu, encadrés par les clauses contractuelles types de la Commission européenne.</p>`);
 }

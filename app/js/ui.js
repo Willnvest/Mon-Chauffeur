@@ -1,5 +1,6 @@
 // Petits outils d'interface (sans framework)
 import { escapeHtml, initials } from './lib/format.js';
+import { signaler, refuse, choisir } from './lib/erreurs.js';
 
 const RAW = Symbol('raw');
 export const raw = (s) => ({ [RAW]: true, s: String(s ?? '') });
@@ -22,6 +23,14 @@ export function toast(msg, error = false) {
   document.body.appendChild(el);
   setTimeout(() => el.remove(), error ? 4500 : 2600);
 }
+
+/** Interrupteur « rapports d'erreur » (Mes données, Confidentialité) : le choix reste sur cet appareil */
+export const reglageErreurs = () => h`<label class="row small" style="gap:8px;margin:8px 0"><input type="checkbox" class="switch" data-suivi-erreurs ${refuse() ? '' : raw('checked')} aria-label="Envoyer les rapports d'erreur"> Envoyer les rapports d'erreur</label>`;
+document.addEventListener('change', (e) => {
+  if (!e.target.matches?.('[data-suivi-erreurs]')) return;
+  choisir(e.target.checked);
+  toast(e.target.checked ? 'Rapports d\'erreur activés' : 'Rapports d\'erreur désactivés sur cet appareil');
+});
 
 /** Feuille modale en bas d'écran. Renvoie { el, close } */
 export function sheet(tpl, { onClose } = {}) {
@@ -50,7 +59,7 @@ export async function busy(btn, fn) {
   const label = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.innerHTML = '…'; }
   try { return await fn(); }
-  catch (err) { console.warn(err); toast(err.message || 'Une erreur est survenue', true); return undefined; }
+  catch (err) { console.warn(err); signaler(err); toast(err.message || 'Une erreur est survenue', true); return undefined; }
   finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
 }
 
