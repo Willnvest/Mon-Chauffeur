@@ -42,6 +42,10 @@ end $$;
 -- Comme Supabase : droits par défaut sur public, la sécurité repose sur RLS.
 grant usage on schema public to anon, authenticated, service_role;
 -- Nouveaux projets Supabase : aucun droit automatique sur les tables (la migration 003 les accorde).
+-- Comme le vrai projet (relevé du 16 décembre 2026) : toute nouvelle fonction est exécutable par les visiteurs anonymes,
+-- et les rôles de l'API reçoivent TRUNCATE, REFERENCES et TRIGGER sur les nouvelles tables.
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant truncate, references, trigger on tables to anon, authenticated;
 
 -- Émulation de l'extension pg_net (appels HTTP sortants) : les appels sont simplement enregistrés.
 create schema if not exists net;
